@@ -57,6 +57,12 @@ Alongside descriptive fields, adapters can declare byte/character limits, rate
 ranges, devices, install sizes, and deprecation. The panel acts on those
 normalized fields instead of inferring behavior from a filename.
 
+First-run setup lists the providers reported by `speak --info` and reuses the
+engine confirmation UI for download details and device selection. An explicit
+choice saves the device and provider before starting the allowlisted setup job.
+Setup readiness uses the configured provider's probe and health, the same
+checks used by the Providers tab.
+
 Speech preparation and playback have separate, identity-checked ownership
 records. A new utterance atomically hands off under the speech lock; Stop can
 cancel selection, capture, OCR, provider preparation, or playback without PID

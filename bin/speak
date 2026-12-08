@@ -309,6 +309,17 @@ provider_status() { # provider-or-engine executable, pre-read health
   esac
 }
 
+selected_provider_status() {
+  local name bin
+  name="$(cfg .provider piper)"
+  if bin="$(provider_path "$name")"; then
+    provider_status "$bin" "$(health_of "$name" "$bin")"
+  else
+    printf 'missing'
+  fi
+  printf '\n'
+}
+
 # Prove a provider by making it speak into the void. Exit status is the
 # signal: a backend that cannot synthesise exits non-zero or hangs.
 # 0 = proved working, 1 = installed but broken, 2 = not installed to test
@@ -837,6 +848,7 @@ Voice
       --refresh-languages [ENGINE] re-read OCR language availability
       --cycle-provider       switch to the next provider
       --current-provider  print the active provider
+      --provider-status   print availability of the configured provider
       --watch-provider    stream provider changes (used by the bar widget)
       --info           print all state as JSON (used by the settings panel)
       --set P V        write a config value, e.g. --set .rate 1.2
@@ -920,7 +932,7 @@ for ((scan_i=0; scan_i<${#scan_args[@]}; scan_i++)); do
     -s|--selection|-c|--clipboard|--snip|--window|--screen|--raw|--stdin-json|-T|--toggle) ;;
     -S|--stop|--status|--watch-status|--watch-state|-l|--list|-h|--help|\
     --verify|--verify-ocr|--refresh-languages|--cycle-provider|\
-    --current-provider|--watch-provider|--info|--set|--set-stdin-json|--live-rate|\
+    --current-provider|--watch-provider|--provider-status|--info|--set|--set-stdin-json|--live-rate|\
     --preview|--preview-text|--preview-stdin-json)
       speech_request=0; break ;;
     -*) speech_request=0; break ;;
@@ -1016,6 +1028,7 @@ while [[ $# -gt 0 ]]; do
         notify-send -a "Speak" "Voice provider" "$new" 2>/dev/null
       printf '%s\n' "$new"; exit 0 ;;
     --info) emit_info; exit 0 ;;
+    --provider-status) selected_provider_status; exit 0 ;;
     --live-rate) [[ $# -eq 2 ]] || die "--live-rate needs a value"; live_rate "$2"; exit $? ;;
     --set)
       [[ -n "${2:-}" && -n "${3:-}" ]] || die "--set needs a path and a value"

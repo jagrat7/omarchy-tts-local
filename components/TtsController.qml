@@ -28,7 +28,6 @@ Item {
   property bool setupStarting: false
   property string pendingSpeech: ""
   property string pendingPreview: ""
-  property string pendingConfigValue: ""
   property var statusSource: null
   property bool panelOpen: false
   property string watchedStatus: "idle"
@@ -107,7 +106,7 @@ Item {
   function refresh() {
     // A read that starts while a queued write is still running can carry the
     // new epoch but the old bytes, so the epoch check alone cannot reject it.
-    if (infoProc.running || configProc.running || configQueue.length > 0) {
+    if (infoProc.running || configProc.running || configWrite || configQueue.length > 0) {
       infoQueued = true
       return
     }
@@ -144,32 +143,33 @@ Item {
   // settings themselves are re-read. Three processes per slider release was
   // most of what made the race easy to hit.
   property var configQueue: []
+  property var configWrite: null
   function runNextConfig() {
-    if (configProc.running || configQueue.length === 0) return
+    if (configProc.running || configWrite || configQueue.length === 0) return
     var queue = configQueue.slice()
     var next = queue.shift()
     configQueue = queue
-    pendingConfigValue = JSON.stringify(next.value)
+    configWrite = next
     configProc.command = [speakBin, "--set-stdin-json", next.path]
     configProc.running = true
   }
-  function setConfig(path, value) {
+  function setConfig(path, value, finished) {
     error = ""
     writeEpoch++
     var queue = configQueue.slice()
     // Slider drags can enqueue the same property repeatedly. Keep the newest
     // pending value while preserving writes to unrelated settings.
     for (var i = queue.length - 1; i >= 0; --i) {
-      if (queue[i].path === path) { queue.splice(i, 1); break }
+      if (queue[i].path === path && !queue[i].finished && !finished) { queue.splice(i, 1); break }
     }
-    queue.push({ path: path, value: String(value) })
+    queue.push({ path: path, value: String(value), finished: finished })
     configQueue = queue
     runNextConfig()
   }
   function speak(text) { error = ""; pendingSpeech = String(text).slice(0, 4096); speechProc.command = [speakBin, "--stdin-json"]; restart(speechProc) }
   function stop() { error = ""; speechProc.command = [speakBin, "--stop"]; restart(speechProc) }
   // Choosing something not yet proven proves it, once the choice has landed.
-  function selectProvider(name, verify) { if (verify) afterConfigVerify = name; setConfig(".provider", name) }
+  function selectProvider(name, verify, finished) { if (verify) afterConfigVerify = name; setConfig(".provider", name, finished) }
   // Only providers that declare `# devices:` offer this; the config layer
   // accepts cpu or gpu for exactly those paths. `then` runs once the write
   // has landed, so a test or install never reads the previous device.
@@ -239,6 +239,29 @@ Item {
     setupStartProc.command = [setupBin, "start", target]
     setupStartProc.running = true
   }
+  function setupProvider(provider, device, install) {
+    if (setupBusy) return
+    setupStarting = true
+    function completeSelection(ok) {
+      setupStarting = false
+      if (!ok) {
+        setupJob = { status: "error", progress: 0, message: error || "Could not select this provider." }
+      } else if (install) {
+        startSetup(provider)
+      } else {
+        setupJob = { status: "done", progress: 100, message: "Checking the selected provider…" }
+        restart(setupStatusProc)
+      }
+    }
+    if (device) {
+      setConfig("." + provider + ".device", device, function(ok) {
+        if (ok) selectProvider(provider, false, completeSelection)
+        else completeSelection(false)
+      })
+    } else {
+      selectProvider(provider, false, completeSelection)
+    }
+  }
   function installProvider(provider) {
     var targets = ({ "piper": "piper", "kokoro": "kokoro", "kokoro_onnx": "kokoro_onnx", "easyocr": "easyocr" })
     if (targets[provider]) startSetup(targets[provider])
@@ -251,15 +274,23 @@ Item {
 
   Process {
     id: configProc; command: []; stdinEnabled: true
-    onStarted: { write(root.pendingConfigValue + "\n"); root.pendingConfigValue = "" }
+    onStarted: write(JSON.stringify(root.configWrite.value) + "\n")
     stderr: StdioCollector { waitForEnd: true; onStreamFinished: if (text.trim()) root.error = text.trim() }
-    onRunningChanged: if (!running) {
-      if (root.configQueue.length > 0) { Qt.callLater(root.runNextConfig); return }
-      if (root.afterConfigSetup !== "") { var target = root.afterConfigSetup; root.afterConfigSetup = ""; root.startSetup(target) }
-      if (root.afterConfigVerify !== "") { var name = root.afterConfigVerify; root.afterConfigVerify = ""; root.verifyProvider(name) }
-      else if (root.afterConfigVerifyOcr !== "") { var engine = root.afterConfigVerifyOcr; root.afterConfigVerifyOcr = ""; root.verifyOcrEngine(engine) }
-      root.refresh()
+    onExited: function(exitCode, exitStatus) {
+      if (!root.configWrite) return
+      Qt.callLater(root.finishConfig, exitCode === 0 && exitStatus === 0)
     }
+  }
+  function finishConfig(ok) {
+    var finished = configWrite.finished
+    configWrite = null
+    if (finished) finished(ok)
+    if (configProc.running) return
+    if (configQueue.length > 0) { runNextConfig(); return }
+    if (afterConfigSetup !== "") { var target = afterConfigSetup; afterConfigSetup = ""; startSetup(target) }
+    if (afterConfigVerify !== "") { var name = afterConfigVerify; afterConfigVerify = ""; verifyProvider(name) }
+    else if (afterConfigVerifyOcr !== "") { var engine = afterConfigVerifyOcr; afterConfigVerifyOcr = ""; verifyOcrEngine(engine) }
+    refresh()
   }
   Process {
     id: infoProc; command: [root.speakBin, "--info"]

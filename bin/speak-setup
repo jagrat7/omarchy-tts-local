@@ -286,15 +286,20 @@ def status() -> dict:
     except (OSError, ValueError, TypeError, AttributeError,
             subprocess.TimeoutExpired):
         pass
-    # Kokoro is what the recommended setup installs; Piper still counts, so an
-    # install from before Kokoro became the default is not sent back to setup.
+    selected_status = ""
+    try:
+        result = subprocess.run([PLUGIN / "bin" / "speak", "--provider-status"],
+                                text=True, capture_output=True, timeout=8, check=True)
+        selected_status = result.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
     kokoro_ready = any(engine_built_from_lock(name)
                        and nonempty_file(ENGINE / name / "models" / "kokoro-v1.0.onnx")
                        and nonempty_file(ENGINE / name / "models" / "voices-v1.0.bin")
                        for name in ("kokoro_onnx", "kokoro_onnx_gpu"))
     return {
         "ok": True,
-        "ready": kokoro_ready or (engine_ready and voice_ready),
+        "ready": selected_status in {"ready", "untested"},
         "kokoroReady": kokoro_ready,
         "engineReady": engine_ready,
         "voiceReady": voice_ready,

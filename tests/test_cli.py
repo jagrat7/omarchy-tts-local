@@ -1556,6 +1556,44 @@ class CliConfigTests(unittest.TestCase):
                                   check=True, capture_output=True, text=True)
         self.assertEqual(json.loads(rejected.stdout)["code"], "unknown_target")
 
+    def test_setup_readiness_follows_the_selected_provider(self):
+        data = Path(self.temp.name, "omarchy-tts-local")
+        for name, executable in (("piper", "piper"), ("kokoro", "python"), ("kokoro_onnx", "python")):
+            engine = data / "engines" / name
+            (engine / "bin").mkdir(parents=True)
+            binary = engine / "bin" / executable
+            binary.touch(mode=0o700)
+            lock = ROOT / "lib" / "engines" / f"{name}.lock"
+            (engine / ".lock-sha256").write_text(hashlib.sha256(lock.read_bytes()).hexdigest() + "\n")
+        for name, files in (("kokoro", ("kokoro-v1_0.pth",)),
+                            ("kokoro_onnx", ("kokoro-v1.0.onnx", "voices-v1.0.bin"))):
+            models = data / "engines" / name / "models"
+            models.mkdir()
+            for filename in files:
+                (models / filename).write_bytes(b"model")
+        voices = data / "voices" / "piper"
+        voices.mkdir(parents=True)
+        (voices / "alternate.onnx").write_bytes(b"voice")
+        (voices / "alternate.onnx.json").write_text("{}")
+        providers = data / "providers"
+        providers.mkdir()
+        provider = providers / "custom-voice"
+        provider.write_text("#!/usr/bin/env bash\n# desc: Custom voice\n# probe: true\n")
+        provider.chmod(0o700)
+
+        for name, expected in (("piper", True), ("kokoro", True), ("custom-voice", True),
+                               ("uninstalled", False), ("kokoro_onnx", True)):
+            with self.subTest(provider=name):
+                self.run_speak("--set", ".provider", name)
+                result = subprocess.run([SETUP, "status"], env=self.env, check=True,
+                                        capture_output=True, text=True)
+                self.assertEqual(json.loads(result.stdout)["ready"], expected)
+
+        self.run_speak("--set", ".kokoro_onnx.device", "gpu")
+        result = subprocess.run([SETUP, "status"], env=self.env, check=True,
+                                capture_output=True, text=True)
+        self.assertFalse(json.loads(result.stdout)["ready"])
+
     def test_setup_job_tolerates_corrupt_json_shapes(self):
         state = Path(self.temp.name, "omarchy-tts-local", "setup.json")
         state.parent.mkdir(parents=True, exist_ok=True)
