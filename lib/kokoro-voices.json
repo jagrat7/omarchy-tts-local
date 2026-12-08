@@ -1,0 +1,15 @@
+{
+  "af": {"language": "en-us", "label": "English (US)", "voices": ["heart", "alloy", "aoede", "bella", "jessica", "kore", "nicole", "nova", "river", "sarah", "sky"]},
+  "am": {"language": "en-us", "label": "English (US)", "voices": ["adam", "echo", "eric", "fenrir", "liam", "michael", "onyx", "puck", "santa"]},
+  "bf": {"language": "en-gb", "label": "English (UK)", "voices": ["alice", "emma", "isabella", "lily"]},
+  "bm": {"language": "en-gb", "label": "English (UK)", "voices": ["daniel", "fable", "george", "lewis"]},
+  "ef": {"language": "es", "label": "Spanish", "voices": ["dora"]},
+  "em": {"language": "es", "label": "Spanish", "voices": ["alex", "santa"]},
+  "ff": {"language": "fr-fr", "label": "French", "voices": ["siwis"]},
+  "hf": {"language": "hi", "label": "Hindi", "voices": ["alpha", "beta"]},
+  "hm": {"language": "hi", "label": "Hindi", "voices": ["omega", "psi"]},
+  "if": {"language": "it", "label": "Italian", "voices": ["sara"]},
+  "im": {"language": "it", "label": "Italian", "voices": ["nicola"]},
+  "pf": {"language": "pt-br", "label": "Portuguese (Brazil)", "voices": ["dora"]},
+  "pm": {"language": "pt-br", "label": "Portuguese (Brazil)", "voices": ["alex", "santa"]}
+}

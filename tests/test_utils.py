@@ -189,14 +189,14 @@ class UtilsTests(unittest.TestCase):
 
     def test_group_by_family_keeps_order_and_sorts_variants(self):
         entries = self.call("groupByFamily", [
-            {"name": "piper"}, {"name": "kokoro_onnx", "family": "Kokoro", "variant": "ONNX"},
-            {"name": "espeak"}, {"name": "kokoro", "family": "Kokoro", "variant": "B"}])
+            {"name": "piper"}, {"name": "example_fast", "family": "Example", "variant": "Fast"},
+            {"name": "espeak"}, {"name": "example_compact", "family": "Example", "variant": "Compact"}])
         self.assertEqual([(e["family"], [m["name"] for m in e["members"]]) for e in entries],
-                         [("", ["piper"]), ("Kokoro", ["kokoro", "kokoro_onnx"]), ("", ["espeak"])])
+                         [("", ["piper"]), ("Example", ["example_compact", "example_fast"]), ("", ["espeak"])])
 
     def test_variant_summary(self):
-        self.assertEqual(self.call("variantSummary", {"installInfo": {"cpu": {"size": "about 480 MB"}, "gpu": {"size": "2 GB"}},
-                                                      "variantNote": "Fast"}), "~480 MB · Fast")
+        self.assertEqual(self.call("variantSummary", {"installInfo": {"cpu": {"size": "about 500 MB"}, "gpu": {"size": "2 GB"}},
+                                                      "variantNote": "Fast"}), "~500 MB · Fast")
         self.assertEqual(self.call("variantSummary", {"installInfo": {"default": {"size": "6 GB"}}}), "6 GB")
         self.assertEqual(self.call("variantSummary", {"variantNote": "Best quality"}), "Best quality")
         self.assertEqual(self.call("variantSummary", {}), "")

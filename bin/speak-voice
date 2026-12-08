@@ -3,7 +3,7 @@
 set -uo pipefail
 umask 077
 
-VOICES_DIR="${PIPER_VOICES_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/omarchy-tts-local/voices/piper}"
+VOICES_DIR="${PIPER_VOICES_DIR:-${TTS_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/omarchy-tts-local}/voices/piper}"
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-tts-local/config.json"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/omarchy-tts-local"
 STATE_DIR="${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/omarchy-tts-local}"
@@ -35,7 +35,8 @@ usage() {
 Usage: speak-voice <command>
 
   list                    installed voices (* = active)
-  available [--json]      every downloadable voice
+  available [--json]      every downloadable Piper voice
+  kokoro [--json]         bundled Kokoro voices and languages
   add <voice> [--async] [--repair] download or repair a voice
   remove <voice>          delete a downloaded voice
   use <voice>             make a voice the default
@@ -56,9 +57,22 @@ esac
 PLUGIN_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 CATALOGUE="$PLUGIN_DIR/lib/piper-voices.json"
 DIGESTS="$PLUGIN_DIR/lib/piper-voices.sha256"
+KOKORO_CATALOGUE="$PLUGIN_DIR/lib/kokoro-voices.json"
 # Resolved from the installed plugin directory.
 # shellcheck disable=SC1091
 source "$PLUGIN_DIR/lib/config.sh"
+
+if [[ "$1" == kokoro ]]; then
+  [[ $# -eq 1 || ( $# -eq 2 && "$2" == --json ) ]] || exit 64
+  # shellcheck disable=SC2016
+  voice_options='[to_entries[] | .key as $prefix | .value as $group | $group.voices[]
+    | {value: ($prefix + "_" + .), label: ((.[0:1] | ascii_upcase) + .[1:] + " · " + $group.label),
+       language: $group.language}]'
+  if [[ "${2:-}" == --json ]]; then
+    exec jq -c "$voice_options" "$KOKORO_CATALOGUE"
+  fi
+  exec jq -r "$voice_options"'[] | "\(.value)  \(.label)"' "$KOKORO_CATALOGUE"
+fi
 
 case "$1" in
   status|cancel|browse) ;;
@@ -812,6 +826,13 @@ case "${1:-}" in
   use)
     [[ -n "${2:-}" ]] || die "need a voice name"
     [[ $# -eq 2 ]] || die "use needs exactly one voice name"
+    if [[ "$2" =~ ^([a-z]{2})_([a-z]+)$ ]]; then
+      jq -e --arg prefix "${BASH_REMATCH[1]}" --arg voice "${BASH_REMATCH[2]}"         '.[$prefix].voices | index($voice) != null' "$KOKORO_CATALOGUE" >/dev/null ||
+        die "unknown Kokoro voice: $2"
+      "$PLUGIN_DIR/bin/speak" --set .kokoro.voice "$2" || die "could not update configuration"
+      echo "Default Kokoro voice is now $2"
+      exit 0
+    fi
     [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]] || die "invalid voice name"
     exec {files_lock_fd}>>"$FILES_LOCK" || die "could not lock installed voices"
     flock -s "$files_lock_fd" || die "could not lock installed voices"

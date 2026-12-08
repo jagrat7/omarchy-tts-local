@@ -26,7 +26,11 @@ import time
 os.umask(0o077)
 
 PLUGIN = Path(__file__).resolve().parents[1]
-CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+sys.path.insert(0, str(PLUGIN / "lib"))
+import kokoro_assets
+
+KOKORO_ENGINE = kokoro_assets.ENGINE_NAME
+LEGACY_KOKORO = ("kokoro", "kokoro_onnx", "kokoro_onnx_gpu")
 DATA_HOME = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
 CACHE_HOME = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
 # Without a session runtime dir, fall back to an owner-only XDG state
@@ -35,7 +39,7 @@ RUNTIME = (Path(os.environ["XDG_RUNTIME_DIR"]) / "omarchy-tts-local"
            if os.environ.get("XDG_RUNTIME_DIR")
            else Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
            / "omarchy-tts-local" / "run")
-DATA = DATA_HOME / "omarchy-tts-local"
+DATA = Path(os.environ.get("TTS_DATA_DIR") or DATA_HOME / "omarchy-tts-local").absolute()
 ENGINE = DATA / "engines"
 VOICES = DATA / "voices" / "piper"
 STATE = RUNTIME / "setup.json"
@@ -44,23 +48,11 @@ HEALTH = CACHE_HOME / "omarchy-tts-local" / "health.json"
 VOICE_TOOL = PLUGIN / "bin" / "speak-voice"
 BINDINGS_TOOL = PLUGIN / "bin" / "speak-bindings"
 DEFAULT_VOICE = "en_US-amy-medium"
-# Every managed engine installs from a complete, hash-pinned dependency
-# closure shipped with the plugin (lib/engines/<engine>.lock, produced by
-# `tools/pin-engines lock`) and applied with `uv pip sync --require-hashes`,
-# so a later resolver result or index change cannot add code this commit did
-# not review. Model artefacts come from lib/engines/models.json: immutable
-# sources with SHA-256 digests, verified at install and again before load.
 ENGINE_SPECS = PLUGIN / "lib" / "engines"
-# A dependency that publishes no wheel would force a source build, whose
-# build backend uv resolves unhashed from the index. Such packages are
-# instead shipped as reviewed wheels under lib/engines/wheels, built
-# reproducibly from the hash-verified sdist (see DEVELOPMENT.md).
-ENGINE_LOCKS = {name: ENGINE_SPECS / f"{name}.lock"
-                for name in ("piper", "kokoro", "kokoro_onnx", "kokoro_onnx_gpu", "easyocr")}
+ENGINE_LOCKS = {name: ENGINE_SPECS / f"{name}.lock" for name in ("piper", "easyocr")}
 MODEL_MANIFEST = ENGINE_SPECS / "models.json"
 LOCK_STAMP = ".lock-sha256"
 ENGINE_PYTHON = "3.12"
-KOKORO_PYTHON = ENGINE_PYTHON
 # The privilege boundary takes fixed canonical paths, never a PATH lookup:
 # a user-writable executable earlier in PATH must not be what pkexec runs
 # as root. Both are re-verified immediately before every privileged call.
@@ -79,16 +71,15 @@ SETUP_LOCK_FD_ENV = "OMARCHY_TTS_SETUP_LOCK_FD"
 
 
 class CpuUnsupported(RuntimeError):
-    """The processor cannot run the pinned engines at all, so no other local
-    engine would fare better and the panel should not offer one."""
+    """The processor does not meet a managed engine's minimum requirements."""
 
 
 # The engines' pinned NumPy wheels are built for x86-64-v2, so a CPU without
 # these flags fails on import with an illegible NumPy error. Checking first
 # turns that into a plain sentence before anything is downloaded.
 X86_64_V2_FLAGS = ("cx16", "lahf_lm", "popcnt", "sse4_1", "sse4_2", "ssse3")
-CPU_UNSUPPORTED = ("This computer's processor can't run the local speech engines. "
-                   "They need a 64-bit Intel or AMD processor from about 2009 or "
+CPU_UNSUPPORTED = ("This computer's processor can't run this managed engine. "
+                   "It needs a 64-bit Intel or AMD processor from about 2009 or "
                    "later (x86-64 with SSE4.2)")
 
 
@@ -293,14 +284,12 @@ def status() -> dict:
         selected_status = result.stdout.strip()
     except (OSError, subprocess.SubprocessError):
         pass
-    kokoro_ready = any(engine_built_from_lock(name)
-                       and nonempty_file(ENGINE / name / "models" / "kokoro-v1.0.onnx")
-                       and nonempty_file(ENGINE / name / "models" / "voices-v1.0.bin")
-                       for name in ("kokoro_onnx", "kokoro_onnx_gpu"))
+    kokoro_ready = kokoro_assets.is_installed(ENGINE / KOKORO_ENGINE)
     return {
         "ok": True,
         "ready": selected_status in {"ready", "untested"},
         "kokoroReady": kokoro_ready,
+        "legacyKokoro": any(any(engine_paths(name)) for name in LEGACY_KOKORO),
         "engineReady": engine_ready,
         "voiceReady": voice_ready,
         "bindingsReady": bindings,
@@ -393,45 +382,16 @@ def uv_environment() -> dict:
 
 
 def sync_locked(uv: str, python: str, engine: str) -> None:
-    """Install exactly the reviewed closure: every requirement pinned and
-    hash-checked, wheels only so no build backend is ever resolved, nothing
-    beyond the lock. lib/engines/wheels is a flat index of the plugin's own
-    reviewed wheels for the few dependencies that publish none; a lock hash
-    admits only those exact files."""
+    """Install the reviewed hash-pinned wheel closure."""
     lock = ENGINE_LOCKS[engine]
     if lock.is_symlink() or not lock.is_file():
         raise RuntimeError(f"The {engine} dependency lock is missing from the plugin")
-    verify_reviewed_wheels()
     run_checked([uv, "--no-config", "pip", "sync", "--python", python, "--require-hashes",
-                 "--only-binary", ":all:", "--find-links", str(ENGINE_SPECS / "wheels"),
-                 str(lock)], env=uv_environment())
+                 "--only-binary", ":all:", str(lock)], env=uv_environment())
     # Record which reviewed lock built this environment. Probes and providers
     # require it to match the shipped lock, so an environment built by an
     # earlier release - or by anything else - is not treated as installed.
     (Path(python).parent.parent / LOCK_STAMP).write_text(sha256_file(lock) + "\n")
-
-
-def verify_reviewed_wheels() -> None:
-    """The flat index may hold only the wheels this commit reviewed. uv checks
-    the lock hash of whatever it picks; this checks the directory itself, so a
-    stray or altered file fails the install before uv is even asked."""
-    wheels = ENGINE_SPECS / "wheels"
-    sums = wheels / "SHA256SUMS"
-    if sums.is_symlink() or not sums.is_file():
-        raise RuntimeError("The reviewed wheel index has no digest list")
-    expected = {}
-    for line in sums.read_text().splitlines():
-        digest, _, name = line.partition("  ")
-        if not re.fullmatch(r"[0-9a-f]{64}", digest) or not re.fullmatch(r"[A-Za-z0-9._-]+\.whl", name):
-            raise RuntimeError("The reviewed wheel digest list is malformed")
-        expected[name] = digest
-    present = {entry.name for entry in wheels.iterdir() if entry.name != "SHA256SUMS"}
-    if present != set(expected):
-        raise RuntimeError("The reviewed wheel index does not match its digest list")
-    for name, digest in expected.items():
-        path = wheels / name
-        if path.is_symlink() or not path.is_file() or sha256_file(path) != digest:
-            raise RuntimeError(f"Reviewed wheel {name} failed verification")
 
 
 def sha256_file(path: Path) -> str:
@@ -502,51 +462,6 @@ def install_easyocr_models(models: Path) -> None:
             staged.unlink(missing_ok=True)
             raise RuntimeError(f"{name}: extracted model does not match its shipped digest")
         staged.replace(models / name)
-
-
-def install_kokoro_models(models: Path) -> None:
-    """Fetch the Kokoro model, config and bundled voices from one immutable
-    revision, each verified against its shipped digest."""
-    spec = model_manifest().get("kokoro", {})
-    repo, revision, files = spec.get("repo", ""), spec.get("revision", ""), spec.get("files", {})
-    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo) \
-            or not re.fullmatch(r"[0-9a-f]{40}", revision) or not files:
-        raise RuntimeError("The model manifest has no usable Kokoro entry")
-    for path, entry in files.items():
-        if not re.fullmatch(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\.(json|pth|pt)", path):
-            raise RuntimeError(f"Refusing model file with an unexpected path: {path}")
-        dest = models / path
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        fetch_verified(f"https://huggingface.co/{repo}/resolve/{revision}/{path}?download=true",
-                       dest, entry["sha256"], entry["size"])
-
-
-def install_kokoro_onnx_models(models: Path) -> None:
-    """Fetch the Kokoro ONNX model and voice pack, each verified against its
-    shipped digest. The CPU and GPU engines load identical files, so a copy
-    the other engine already verified is hard-linked instead of downloaded
-    again, and checked against the same digest before it is kept."""
-    files = model_manifest().get("kokoro_onnx", {}).get("files", {})
-    if not files:
-        raise RuntimeError("The model manifest has no usable Kokoro ONNX entry")
-    models.mkdir(parents=True, exist_ok=True)
-    for name, entry in files.items():
-        if not re.fullmatch(r"[A-Za-z0-9._-]+\.(onnx|bin)", name):
-            raise RuntimeError(f"Refusing model file with an unexpected name: {name}")
-        dest = models / name
-        for sibling in ("kokoro_onnx", "kokoro_onnx_gpu"):
-            existing = ENGINE / sibling / "models" / name
-            if existing.is_symlink() or not existing.is_file():
-                continue
-            try:
-                os.link(existing, dest)
-            except OSError:
-                continue
-            if dest.stat().st_size == entry["size"] and sha256_file(dest) == entry["sha256"]:
-                break
-            dest.unlink(missing_ok=True)
-        else:
-            fetch_verified(entry["url"], dest, entry["sha256"], entry["size"])
 
 
 def create_venv(uv: str, target: Path, python_version: str | None = None) -> None:
@@ -628,46 +543,25 @@ def install_language(code: str) -> None:
                                "The language installed, but recognition could not refresh it")
 
 
-# Kokoro's English G2P needs a spaCy model that is not on PyPI; it is part of
-# the kokoro lock as a hash-pinned wheel URL, so it installs with everything
-# else and spaCy never reaches for its own downloader.
 OCR_ENGINES = {"easyocr"}
+
+
 def build_kokoro(target: Path) -> None:
-    uv = ensure_uv()
-    write_state("running", "engine", 20, "Installing the Kokoro speech engine")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    # Kokoro 0.9.4 publishes Requires-Python <3.13. Omarchy can carry a newer
-    # system Python, so ask uv for a supported interpreter instead of letting
-    # installation depend on whichever version Arch happens to ship today.
-    create_venv(uv, target, KOKORO_PYTHON)
-    sync_locked(uv, str(target / "bin/python"), "kokoro")
-    write_state("running", "engine", 60, "Downloading and verifying the Kokoro model and voices")
-    install_kokoro_models(target / "models")
-
-
-
-def build_kokoro_onnx(target: Path, *, gpu: bool = False) -> None:
-    engine = "kokoro_onnx_gpu" if gpu else "kokoro_onnx"
-    uv = ensure_uv()
-    write_state("running", "engine", 20,
-                "Installing Kokoro ONNX with GPU support (about 2.3 GB)" if gpu
-                else "Installing the Kokoro ONNX speech engine")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    create_venv(uv, target, ENGINE_PYTHON)
-    sync_locked(uv, str(target / "bin/python"), engine)
-    write_state("running", "engine", 70, "Downloading and verifying the Kokoro ONNX model and voices")
-    install_kokoro_onnx_models(target / "models")
-
-
-def kokoro_onnx_engine() -> str:
-    """The configured device decides which Kokoro ONNX engine an install
-    builds: the small CPU runtime, or the CUDA runtime with its libraries."""
-    try:
-        config = json.loads((CONFIG_HOME / "omarchy-tts-local" / "config.json").read_text())
-        device = config.get("kokoro_onnx", {}).get("device")
-    except (OSError, ValueError, AttributeError):
-        device = None
-    return "kokoro_onnx_gpu" if device == "gpu" else "kokoro_onnx"
+    archive, assets = kokoro_assets.specifications(MODEL_MANIFEST)
+    target.mkdir()
+    bundle = target / "audio.cpp.tar.gz"
+    write_state("running", "engine", 10, "Downloading and verifying audio.cpp")
+    fetch_verified(archive["url"], bundle, archive["sha256"], archive["size"])
+    write_state("running", "engine", 30, "Extracting verified audio.cpp libraries")
+    kokoro_assets.extract_engine(bundle, target, archive["members"])
+    bundle.unlink()
+    for name, progress, label in (
+            (kokoro_assets.MODEL, 45, "Kokoro model and voices"),
+            (kokoro_assets.ESPEAK_DATA, 80, "eSpeak language data")):
+        entry = assets[name]
+        write_state("running", "engine", progress, f"Downloading and verifying {label}")
+        fetch_verified(entry["url"], target / name, entry["sha256"], entry["size"])
+    replace_json(target / kokoro_assets.STAMP, kokoro_assets.snapshot(target, archive, assets))
 
 
 def build_easyocr(target: Path) -> None:
@@ -692,12 +586,14 @@ def prove(target: str) -> None:
     """
     if target.startswith(LANGUAGE_PREFIX):
         return          # a language pack has no speech of its own to prove
-    provider = {"recommended": "kokoro_onnx", "kokoro_onnx_gpu": "kokoro_onnx"}.get(target, target)
+    provider = "kokoro" if target == KOKORO_ENGINE else target
+    if provider == "kokoro" and not kokoro_assets.is_installed(ENGINE / KOKORO_ENGINE):
+        raise RuntimeError("Kokoro installation failed verification")
     speak = Path(__file__).resolve().parent / "speak"
     if not speak.exists():
         return
     ocr = target in OCR_ENGINES
-    title = {"kokoro_onnx": "Kokoro", "kokoro": "Kokoro (PyTorch)", "piper": "Piper",
+    title = {"kokoro": "Kokoro", "piper": "Piper",
              "tesseract": "Tesseract", "easyocr": "EasyOCR"}.get(provider, provider)
     write_state("running", "verify", 90, "Checking it can read" if ocr else "Checking it can speak")
     try:
@@ -717,17 +613,10 @@ def prove(target: str) -> None:
         raise RuntimeError(f"{title} installed but did not respond in time") from exc
 
 
-def select_provider(name: str, *, device: str | None = None) -> None:
-    """Point the config at what the recommended setup just proved, through
-    speak's own validated writer rather than editing the file here."""
+def select_provider(name: str) -> None:
     speak = Path(__file__).resolve().parent / "speak"
-    if not speak.exists():
-        return
-    writes = [(".provider", name)]
-    if device is not None:
-        writes.insert(0, (".kokoro_onnx.device", device))
-    for path, value in writes:
-        subprocess.run([str(speak), "--set", path, value], timeout=30,
+    if speak.exists():
+        subprocess.run([str(speak), "--set", ".provider", name], timeout=30,
                        capture_output=True, text=True, check=True)
 
 
@@ -886,28 +775,18 @@ def worker(target: str) -> int:
     try:
         write_state("running", "prepare", 2, "Preparing setup", target=target)
         try:
-            if not target.startswith(LANGUAGE_PREFIX):
-                check_cpu()
-            if target == "recommended":
-                # Kokoro on the CPU: the most natural voice that runs on any
-                # supported PC without a GPU. Piper stays the lighter fallback.
-                install_engine_transaction(
-                    "kokoro_onnx", lambda staging: build_kokoro_onnx(staging, gpu=False))
-                select_provider("kokoro_onnx", device="cpu")
+            if target in ("recommended", "kokoro"):
+                if os.uname().machine not in {"x86_64", "aarch64"}:
+                    raise CpuUnsupported("Kokoro needs a 64-bit x86 or ARM processor.")
+                install_engine_transaction(KOKORO_ENGINE, build_kokoro)
+                if target == "recommended":
+                    select_provider("kokoro")
             elif target == "piper":
+                check_cpu()
                 install_engine_transaction("piper", build_piper,
                                            after_activate=install_voice)
-            elif target == "kokoro":
-                install_engine_transaction("kokoro", build_kokoro)
-            elif target in ("kokoro_onnx", "kokoro_onnx_cpu", "kokoro_onnx_gpu"):
-                # The panel names the device when it asks; a bare target
-                # follows the configured one.
-                engine = {"kokoro_onnx_cpu": "kokoro_onnx",
-                          "kokoro_onnx_gpu": "kokoro_onnx_gpu"}.get(target) or kokoro_onnx_engine()
-                install_engine_transaction(
-                    engine, lambda staging: build_kokoro_onnx(
-                        staging, gpu=engine == "kokoro_onnx_gpu"))
             elif target == "easyocr":
+                check_cpu()
                 install_engine_transaction("easyocr", build_easyocr)
             elif target.startswith(LANGUAGE_PREFIX):
                 install_language(target[len(LANGUAGE_PREFIX):])
@@ -941,8 +820,7 @@ def start(target: str) -> None:
         except RuntimeError as exc:
             emit(ok=False, code="unknown_target", message=str(exc))
             return
-    elif target not in {"recommended", "piper", "kokoro", "kokoro_onnx",
-                        "kokoro_onnx_cpu", "kokoro_onnx_gpu", *OCR_ENGINES}:
+    elif target not in {"recommended", "piper", "kokoro", *OCR_ENGINES}:
         emit(ok=False, code="unknown_target", message="Unknown installation target")
         return
     try:
@@ -1144,21 +1022,24 @@ def cleanup() -> int:
     return 0 if ok else 1
 
 
-# What each uninstall target removes, and the provider whose proof it voids.
-# Kokoro ONNX is per device; the CPU and GPU engines hard-link the same model
-# files, so removing one leaves the other's copy intact.
 UNINSTALL_TARGETS = {
     "piper": (("piper",), "piper", True),
-    "kokoro": (("kokoro",), "kokoro", False),
-    "kokoro_onnx_cpu": (("kokoro_onnx",), "kokoro_onnx", False),
-    "kokoro_onnx_gpu": (("kokoro_onnx_gpu",), "kokoro_onnx", False),
+    "kokoro": ((KOKORO_ENGINE,), "kokoro", False),
+    "kokoro_legacy": (LEGACY_KOKORO, "kokoro_onnx", False),
     "easyocr": (("easyocr",), "ocr:easyocr", False),
 }
 
 
+def engine_paths(engine: str):
+    for path in (ENGINE / engine, *ENGINE.glob(f"{engine}.previous.*"),
+                 *ENGINE.glob(f".{engine}.staging.*"), ENGINE / f".{engine}.transaction.json"):
+        if path.exists() or path.is_symlink():
+            yield path
+
+
 def stop_warm_engines(engine: str) -> None:
-    """End a kept-loaded Kokoro ONNX server running from this engine."""
-    python = str(ENGINE / engine / "bin" / "python")
+    target = os.fsencode(ENGINE / engine)
+    script = os.fsencode(PLUGIN / "lib" / "kokoro_engine.py")
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit():
             continue
@@ -1166,14 +1047,12 @@ def stop_warm_engines(engine: str) -> None:
             if entry.stat().st_uid != os.getuid():
                 continue
             argv = (entry / "cmdline").read_bytes().split(b"\0")
-        except OSError:
-            continue
-        if argv and argv[0].decode(errors="replace") == python and b"serve" in argv:
-            try:
+            current = argv[1:5] == [script, b"serve", b"--engine", target]
+            legacy = engine in LEGACY_KOKORO and argv[0] == target + b"/bin/python" and b"serve" in argv
+            if current or legacy:
                 os.kill(int(entry.name), signal.SIGTERM)
-            except OSError:
-                pass
-    (RUNTIME / f"{engine}.sock").unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def uninstall(target: str) -> int:
@@ -1194,13 +1073,13 @@ def uninstall(target: str) -> int:
             return 1
         removed: list[str] = []
         for engine in engines:
-            stop_warm_engines(engine)
-            leftovers = [ENGINE / engine, *ENGINE.glob(f"{engine}.previous.*"),
-                         *ENGINE.glob(f".{engine}.staging.*"), ENGINE / f".{engine}.transaction.json"]
-            for path in leftovers:
-                if path.exists() or path.is_symlink():
-                    remove_path(path)
-                    removed.append(path.name)
+            if engine == KOKORO_ENGINE or engine in LEGACY_KOKORO:
+                stop_warm_engines(engine)
+            for path in engine_paths(engine):
+                remove_path(path)
+                removed.append(path.name)
+            if engine in LEGACY_KOKORO:
+                (RUNTIME / f"{engine}.sock").unlink(missing_ok=True)
         if with_voices and VOICES.exists():
             remove_path(VOICES)
             removed.append("voices")

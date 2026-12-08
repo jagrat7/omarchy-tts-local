@@ -14,12 +14,9 @@ Column {
 
   property string confirmInstall: ""
   property string confirmProvider: ""
-  // Set when the confirmation is for switching a provider to a device whose
-  // engine is not installed yet; Continue then switches and installs.
-  property string confirmDevice: ""
   property string confirmUninstall: ""
   property string ocrConfirmUninstall: ""
-  function clearInstallConfirm() { confirmInstall = ""; confirmProvider = ""; confirmDevice = "" }
+  function clearInstallConfirm() { confirmInstall = ""; confirmProvider = "" }
   readonly property var providers: controller.info.providers || []
   readonly property var ocrEngines: controller.info.ocr?.engines || []
   // Variants of one `# family:` share a row: a slider picks among the
@@ -34,25 +31,13 @@ Column {
   function installVariant(m) {
     if (setupBusy) return
     pendingVariant = m.name; pendingSeen = false; provedVariant = ""
-    // An engine built per device starts with the CPU one.
-    if ((m.installInfo || {}).cpu) controller.setDevice(m.name, "cpu", "install")
-    else controller.installProvider(m.name)
+    controller.installProvider(m.name)
   }
   function chooseVariant(m) {
     if (m.status === "failing") { confirmProvider = m.name; confirmInstall = m.install; return }
     // Only another device's engine is present: switch to it with the variant.
     if (m.status === "missing") controller.setDevice(m.name, m.installedDevices[0], "verify")
     controller.selectProvider(m.name, m.status !== "ready")
-  }
-  // Switching to a device whose engine is present is immediate (and retested);
-  // one that needs a download asks first.
-  function requestDevice(provider, device) {
-    var present = (provider.installedDevices || []).indexOf(device) >= 0
-    if (provider.name === "kokoro_onnx" && !present) {
-      confirmProvider = provider.name; confirmDevice = device; confirmInstall = provider.install || "install"
-      return
-    }
-    controller.setDevice(provider.name, device, present ? "verify" : "")
   }
   property string ocrConfirmInstall: ""
   property string ocrConfirmEngine: ""
@@ -187,7 +172,7 @@ Column {
                   font.family: panel.ff; font.pixelSize: Style.font.caption
                   enabled: !chosen
                   Accessible.checked: chosen
-                  onTriggered: root.requestDevice(entry.p, modelData)
+                  onTriggered: controller.setDevice(entry.p.name, modelData, "verify")
                 }
               }
             }
@@ -254,22 +239,27 @@ Column {
       }
     }
     Repeater { model: root.providerEntries; delegate: providerRow }
+    InlineAction {
+      visible: root.controller.setup.legacyKokoro === true
+      text: "Remove older Kokoro installs"
+      color: Commons.Color.urgent; font.family: root.panel.ff; font.pixelSize: Style.fontPx(0.833)
+      onTriggered: root.confirmUninstall = "kokoro_legacy"
+    }
     EngineConfirm {
       width: parent.width
       target: root.confirmInstall !== "" ? Utils.byName(root.providers, root.confirmProvider) : null
-      device: root.confirmDevice
       foreground: panel.fg; fontFamily: panel.ff
       onCancelled: root.clearInstallConfirm()
       onConfirmed: {
-        if (root.confirmDevice !== "") controller.setDevice(root.confirmProvider, root.confirmDevice, "install")
-        else controller.installProvider(root.confirmProvider)
+        controller.installProvider(root.confirmProvider)
         root.clearInstallConfirm()
       }
     }
     EngineConfirm {
       mode: "uninstall"
       width: parent.width
-      target: root.confirmUninstall !== "" ? Utils.byName(root.providers, root.confirmUninstall) : null
+      target: root.confirmUninstall === "kokoro_legacy" ? { name: "kokoro_legacy", title: "older Kokoro engines" }
+        : root.confirmUninstall !== "" ? Utils.byName(root.providers, root.confirmUninstall) : null
       activeName: controller.info.provider || ""
       foreground: panel.fg; fontFamily: panel.ff
       onCancelled: root.confirmUninstall = ""

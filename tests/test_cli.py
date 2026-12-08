@@ -65,24 +65,34 @@ class CliConfigTests(unittest.TestCase):
         info = json.loads(self.run_speak("--info").stdout)
         config = Path(self.temp.name, "omarchy-tts-local", "config.json")
         settings = json.loads(config.read_text())
-        self.assertEqual(info["provider"], "kokoro_onnx")
+        self.assertEqual(info["provider"], "kokoro")
         self.assertTrue(info["sanitizer"]["stripMarkdown"])
-        self.assertEqual(settings["schemaVersion"], 6)
+        self.assertEqual(settings["schemaVersion"], 7)
         for retired in ("openai", "elevenlabs", "gemini", "google"):
             self.assertNotIn(retired, settings)
         self.assertEqual(config.stat().st_mode & 0o777, 0o600)
 
-    def test_partial_provider_objects_receive_missing_defaults(self):
+    def test_legacy_kokoro_preserves_selected_provider_settings(self):
         config = Path(self.temp.name, "omarchy-tts-local", "config.json")
         config.parent.mkdir(parents=True)
-        config.write_text(json.dumps({"kokoro_onnx": {"voice": "af_sky"},
-                                      "kokoro": {}}))
-        self.run_speak("--info")
-        settings = json.loads(config.read_text())
-        self.assertEqual(settings["kokoro_onnx"]["voice"], "af_sky")
-        self.assertEqual(settings["kokoro_onnx"]["device"], "cpu")
-        self.assertEqual(settings["kokoro_onnx"]["keepWarm"], 10)
-        self.assertEqual(settings["kokoro"]["voice"], "af_heart")
+        for selected, voice, idle in (("kokoro_onnx", "af_sky", 23), ("kokoro", "bf_emma", 10)):
+            with self.subTest(selected=selected):
+                config.write_text(json.dumps({
+                    "schemaVersion": 6, "provider": selected, "rate": 1.37,
+                    "kokoro_onnx": {"voice": "af_sky", "device": "gpu", "keepWarm": 23},
+                    "kokoro": {"voice": "bf_emma", "device": "gpu"},
+                }))
+                info = json.loads(self.run_speak("--info").stdout)
+                settings = json.loads(config.read_text())
+                self.assertEqual(info["provider"], "kokoro")
+                self.assertEqual(info["voice"], voice)
+                self.assertEqual(info["voicePath"], ".kokoro.voice")
+                self.assertEqual(info["rate"], 1.37)
+                self.assertEqual(settings["kokoro"], {"voice": voice, "device": "gpu", "keepWarm": idle})
+                self.assertNotIn("kokoro_onnx", settings)
+                saved = config.read_text()
+                self.run_speak("--info")
+                self.assertEqual(config.read_text(), saved)
 
     def test_retired_cloud_settings_migrate_to_local_defaults(self):
         """The cloud providers and OCR engines were removed. A config that
@@ -101,7 +111,7 @@ class CliConfigTests(unittest.TestCase):
         settings = json.loads(config.read_text())
         self.assertEqual(info["provider"], "piper")
         self.assertEqual(info["ocr"]["engine"], "tesseract")
-        self.assertEqual(settings["schemaVersion"], 6)
+        self.assertEqual(settings["schemaVersion"], 7)
         for retired in ("openai", "elevenlabs", "gemini", "google"):
             self.assertNotIn(retired, settings)
             self.assertNotIn(retired, settings["ocr"])
@@ -120,7 +130,7 @@ class CliConfigTests(unittest.TestCase):
                 config.write_text(json.dumps({"schemaVersion": schema, "ui": {"lastTab": saved}}))
                 info = json.loads(self.run_speak("--info").stdout)
                 self.assertEqual(info["ui"]["lastTab"], expected)
-                self.assertEqual(json.loads(config.read_text())["schemaVersion"], 6)
+                self.assertEqual(json.loads(config.read_text())["schemaVersion"], 7)
         self.run_speak("--set", ".ui.lastTab", "4")
         self.assertNotEqual(self.run_speak("--set", ".ui.lastTab", "5", check=False).returncode, 0)
         self.assertEqual(json.loads(config.read_text())["ui"]["lastTab"], 4)
@@ -142,12 +152,12 @@ class CliConfigTests(unittest.TestCase):
         try:
             self.assertTrue(select.select([watcher.stdout], [], [], 3)[0])
             initial = json.loads(watcher.stdout.readline())
-            self.assertEqual(initial, {"status": "idle", "provider": "kokoro_onnx"})
+            self.assertEqual(initial, {"status": "idle", "provider": "kokoro"})
 
-            self.run_speak("--set", ".provider", "kokoro")
+            self.run_speak("--set", ".provider", "piper")
             self.assertTrue(select.select([watcher.stdout], [], [], 3)[0])
             changed = json.loads(watcher.stdout.readline())
-            self.assertEqual(changed["provider"], "kokoro")
+            self.assertEqual(changed["provider"], "piper")
         finally:
             watcher.terminate()
             watcher.wait(timeout=3)
@@ -288,7 +298,7 @@ class CliConfigTests(unittest.TestCase):
         config.parent.mkdir(parents=True)
         config.write_text('{"provider":')
         result = self.run_speak("--info")
-        self.assertEqual(json.loads(result.stdout)["provider"], "kokoro_onnx")
+        self.assertEqual(json.loads(result.stdout)["provider"], "kokoro")
         preserved = list(config.parent.glob("config.json.invalid.*"))
         self.assertEqual(len(preserved), 1)
         self.assertEqual(preserved[0].read_text(), '{"provider":')
@@ -1643,13 +1653,11 @@ class CliConfigTests(unittest.TestCase):
         source = SETUP.read_text()
         self.assertIn('"--require-hashes",', source)
         self.assertIn('"--only-binary", ":all:"', source)
-        self.assertIn('"--find-links", str(ENGINE_SPECS / "wheels")', source)
         self.assertIn('"pip", "sync"', source)
         self.assertNotIn('"pip", "install"', source)
         self.assertNotIn("download_enabled=True", source)
         self.assertIn('"venv", "--relocatable"', source)
-        for engine, top in (("piper", "piper-tts==1.7.0"), ("kokoro", "kokoro==0.9.4"),
-                            ("easyocr", "easyocr==1.7.2")):
+        for engine, top in (("piper", "piper-tts==1.7.0"), ("easyocr", "easyocr==1.7.2")):
             spec = (ROOT / "lib" / "engines" / f"{engine}.in").read_text()
             self.assertIn(top, spec, engine)
             blocks = self.lock_blocks((ROOT / "lib" / "engines" / f"{engine}.lock").read_text())
@@ -1660,17 +1668,6 @@ class CliConfigTests(unittest.TestCase):
                 for digest in hashes:
                     self.assertRegex(digest, r"^[0-9a-f]{64}$")
             self.assertNotIn("./", "".join(r for r, _ in blocks), f"{engine}: path requirements are not allowed in a lock")
-        kokoro = dict(self.lock_blocks((ROOT / "lib" / "engines" / "kokoro.lock").read_text()))
-        spacy = next(r for r in kokoro if r.startswith("en-core-web-sm @"))
-        self.assertIn("1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85", kokoro[spacy])
-        # The one dependency without a published wheel is served from the
-        # reviewed flat index, and the lock admits exactly that wheel.
-        wheels = ROOT / "lib" / "engines" / "wheels"
-        sums = dict(line.split("  ", 1)[::-1] for line in (wheels / "SHA256SUMS").read_text().splitlines())
-        self.assertEqual(set(sums), {p.name for p in wheels.iterdir() if p.name != "SHA256SUMS"})
-        for name, digest in sums.items():
-            self.assertEqual(hashlib.sha256((wheels / name).read_bytes()).hexdigest(), digest, name)
-        self.assertEqual(kokoro["docopt==0.6.2"], [sums["docopt-0.6.2-py2.py3-none-any.whl"]])
         self.assertRegex((ROOT / "lib" / "engines" / "EXCLUDE_NEWER").read_text().strip(),
                          r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
@@ -1698,17 +1695,15 @@ class CliConfigTests(unittest.TestCase):
                 Path(argv[-1], "bin").mkdir(parents=True)
         setup.run_checked = run
         setup.ensure_uv = lambda: "/usr/bin/uv"
-        setup.install_kokoro_models = lambda models: calls.append(["models", str(models)])
         setup.install_easyocr_models = lambda models: calls.append(["models", str(models)])
         setup.write_state = lambda *a, **k: None
-        for engine, build in (("piper", setup.build_piper), ("kokoro", setup.build_kokoro), ("easyocr", setup.build_easyocr)):
+        for engine, build in (("piper", setup.build_piper), ("easyocr", setup.build_easyocr)):
             calls.clear()
             target = Path(self.temp.name, f"stage-{engine}")
             build(target)
             self.assertEqual(calls[0], ["/usr/bin/uv", "--no-config", "venv", "--relocatable", "--python", "3.12", str(target)], engine)
             self.assertEqual(calls[1], ["/usr/bin/uv", "--no-config", "pip", "sync", "--python", str(target / "bin/python"),
                                         "--require-hashes", "--only-binary", ":all:",
-                                        "--find-links", str(setup.ENGINE_SPECS / "wheels"),
                                         str(setup.ENGINE_LOCKS[engine])], engine)
             self.assertEqual((target / ".lock-sha256").read_text().strip(),
                              hashlib.sha256(setup.ENGINE_LOCKS[engine].read_bytes()).hexdigest(), engine)
@@ -1755,20 +1750,18 @@ class CliConfigTests(unittest.TestCase):
         (tools / "python").write_text("#!/usr/bin/env bash\nprintf ran > \"$ENGINE_MARKER\"\nexit 0\n")
         (tools / "python").chmod(0o755)
         data = Path(self.temp.name, "stale-data")
-        for engine in ("kokoro", "easyocr"):
-            (data / "engines" / engine / "bin").mkdir(parents=True)
-            shutil.copy(tools / "python", data / "engines" / engine / "bin" / "python")
-            (data / "engines" / engine / "models").mkdir()
-        (data / "engines" / "kokoro" / "models" / "kokoro-v1_0.pth").write_bytes(b"x")
-        (data / "engines" / "easyocr" / "models" / "craft_mlt_25k.pth").write_bytes(b"x")
+        engine = data / "engines" / "easyocr"
+        (engine / "bin").mkdir(parents=True)
+        shutil.copy(tools / "python", engine / "bin" / "python")
+        (engine / "models").mkdir()
+        (engine / "models" / "craft_mlt_25k.pth").write_bytes(b"x")
         env = {**os.environ, "TTS_PLUGIN_DIR": str(ROOT), "TTS_DATA_DIR": str(data),
                "TTS_CONFIG": str(Path(self.temp.name, "c.json")), "TTS_SILENT": "1", "ENGINE_MARKER": str(marker)}
         Path(self.temp.name, "c.json").write_text("{}")
-        for script in (ROOT / "providers" / "kokoro", ROOT / "ocr" / "easyocr"):
-            result = subprocess.run([script], input=b"Probe.", capture_output=True, env=env)
-            self.assertEqual(result.returncode, 127, (script.name, result.stderr))
-            self.assertIn(b"installed by an earlier release", result.stderr, script.name)
-            self.assertFalse(marker.exists(), script.name)
+        result = subprocess.run([ROOT / "ocr" / "easyocr"], input=b"Probe.", capture_output=True, env=env)
+        self.assertEqual(result.returncode, 127, result.stderr)
+        self.assertIn(b"installed by an earlier release", result.stderr)
+        self.assertFalse(marker.exists())
 
     def test_language_install_goes_through_the_privileged_path_only(self):
         setup = load_setup_module()
@@ -1785,23 +1778,6 @@ class CliConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "unavailable"):
             setup.install_language("deu")
         self.assertEqual(len(calls), 1)
-
-    def test_reviewed_wheel_index_is_verified_before_uv_runs(self):
-        setup = load_setup_module()
-        specs = Path(self.temp.name, "engines")
-        shutil.copytree(ROOT / "lib" / "engines", specs)
-        setup.ENGINE_SPECS = specs
-        setup.ENGINE_LOCKS = {name: specs / f"{name}.lock" for name in ("piper", "kokoro", "easyocr")}
-        setup.verify_reviewed_wheels()
-        stray = specs / "wheels" / "extra-1.0-py3-none-any.whl"
-        stray.write_bytes(b"not reviewed")
-        with self.assertRaisesRegex(RuntimeError, "does not match its digest list"):
-            setup.verify_reviewed_wheels()
-        stray.unlink()
-        wheel = next(specs.glob("wheels/*.whl"))
-        wheel.write_bytes(wheel.read_bytes() + b"x")
-        with self.assertRaisesRegex(RuntimeError, "failed verification"):
-            setup.verify_reviewed_wheels()
 
     def test_easyocr_model_extraction_takes_only_the_named_verified_member(self):
         setup = load_setup_module()
@@ -1872,44 +1848,41 @@ class CliConfigTests(unittest.TestCase):
         self.assertTrue(marker.exists(), "a voice outside the catalogue is the user's own")
 
     def test_device_settings_accept_only_cpu_or_gpu_for_device_providers(self):
-        self.run_speak("--set", ".kokoro_onnx.device", "gpu")
         self.run_speak("--set", ".kokoro.device", "gpu")
         config = json.loads(Path(self.temp.name, "omarchy-tts-local", "config.json").read_text())
-        self.assertEqual(config["kokoro_onnx"]["device"], "gpu")
         self.assertEqual(config["kokoro"]["device"], "gpu")
-        for path, value in ((".kokoro_onnx.device", "tpu"), (".piper.device", "gpu"),
-                            (".kokoro_onnx.voice", "../af_heart")):
+        for path, value in ((".kokoro.device", "tpu"), (".piper.device", "gpu"),
+                            (".kokoro.voice", "../af_heart")):
             with self.subTest(path=path, value=value):
                 result = subprocess.run([SPEAK, "--set", path, value], env=self.env,
                                         capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0)
         info = json.loads(self.run_speak("--info").stdout)
-        onnx = next(p for p in info["providers"] if p["name"] == "kokoro_onnx")
-        self.assertEqual(onnx["devices"], ["cpu", "gpu"])
-        self.assertEqual(onnx["device"], "gpu")
+        kokoro = next(p for p in info["providers"] if p["name"] == "kokoro")
+        self.assertEqual(kokoro["devices"], ["cpu", "gpu"])
+        self.assertEqual(kokoro["device"], "gpu")
         piper = next(p for p in info["providers"] if p["name"] == "piper")
         self.assertEqual(piper["devices"], [])
         self.assertIsNone(piper["device"])
 
-    def test_uninstall_removes_one_device_engine_and_keeps_shared_models(self):
+    def test_legacy_kokoro_cleanup_is_explicit_and_keeps_audio_cpp(self):
         engines = Path(self.temp.name, "omarchy-tts-local", "engines")
-        cpu_models = engines / "kokoro_onnx" / "models"
-        gpu_models = engines / "kokoro_onnx_gpu" / "models"
-        cpu_models.mkdir(parents=True)
-        gpu_models.mkdir(parents=True)
-        (cpu_models / "kokoro-v1.0.onnx").write_bytes(b"model")
-        os.link(cpu_models / "kokoro-v1.0.onnx", gpu_models / "kokoro-v1.0.onnx")
-        (engines / "kokoro_onnx_gpu.previous.1").mkdir()
-        result = subprocess.run([SETUP, "uninstall", "kokoro_onnx_gpu"], env=self.env,
-                                capture_output=True, text=True, check=True)
-        self.assertTrue(json.loads(result.stdout)["ok"])
-        self.assertFalse((engines / "kokoro_onnx_gpu").exists())
-        self.assertFalse((engines / "kokoro_onnx_gpu.previous.1").exists())
-        self.assertEqual((cpu_models / "kokoro-v1.0.onnx").read_bytes(), b"model")
+        current = engines / "kokoro_audiocpp"
+        current.mkdir(parents=True)
+        for name in ("kokoro", "kokoro_onnx", "kokoro_onnx_gpu", "kokoro_onnx_gpu.previous.1"):
+            (engines / name).mkdir()
+        result = subprocess.run([SETUP, "status"], env=self.env, capture_output=True, text=True, check=True)
+        self.assertTrue(json.loads(result.stdout)["legacyKokoro"])
+        self.assertFalse(json.loads(result.stdout)["kokoroReady"])
         refused = subprocess.run([SETUP, "uninstall", "../kokoro_onnx"], env=self.env,
                                  capture_output=True, text=True)
-        self.assertFalse(json.loads(refused.stdout)["ok"])
+        self.assertEqual(refused.returncode, 1)
         self.assertTrue((engines / "kokoro_onnx").exists())
+        result = subprocess.run([SETUP, "uninstall", "kokoro_legacy"], env=self.env,
+                                capture_output=True, text=True, check=True)
+        self.assertEqual(set(json.loads(result.stdout)["removed"]),
+                         {"kokoro", "kokoro_onnx", "kokoro_onnx_gpu", "kokoro_onnx_gpu.previous.1"})
+        self.assertEqual(list(engines.iterdir()), [current])
 
     def test_uninstalling_piper_removes_its_voices(self):
         data = Path(self.temp.name, "omarchy-tts-local")
@@ -1930,19 +1903,18 @@ class CliConfigTests(unittest.TestCase):
         custom.chmod(0o755)
         info = json.loads(self.run_speak("--info").stdout)
         providers = {p["name"]: p for p in info["providers"]}
-        self.assertEqual((providers["kokoro_onnx"]["family"], providers["kokoro_onnx"]["variant"]),
-                         ("Kokoro", "ONNX"))
-        self.assertEqual((providers["kokoro"]["family"], providers["kokoro"]["variant"]),
-                         ("Kokoro", "PyTorch"))
+        self.assertNotIn("kokoro_onnx", providers)
+        self.assertIsNone(providers["kokoro"]["family"])
+        self.assertEqual((providers["kokoro_custom"]["family"], providers["kokoro_custom"]["variant"]),
+                         ("Kokoro", "Custom"))
         self.assertEqual(providers["kokoro_custom"]["variantNote"], "my build")
         self.assertIsNone(providers["piper"]["family"])
 
-    def test_install_info_comes_from_engine_headers_per_device(self):
+    def test_install_info_comes_from_shared_engine_headers(self):
         info = json.loads(self.run_speak("--info").stdout)
         providers = {p["name"]: p for p in info["providers"]}
-        self.assertEqual(set(providers["kokoro_onnx"]["installInfo"]), {"cpu", "gpu"})
-        self.assertIn("GB", providers["kokoro_onnx"]["installInfo"]["gpu"]["size"])
-        self.assertIn("default", providers["kokoro"]["installInfo"])
+        self.assertEqual(set(providers["kokoro"]["installInfo"]), {"default"})
+        self.assertIn("Vulkan", providers["kokoro"]["installInfo"]["default"]["note"])
         self.assertIn("default", providers["piper"]["installInfo"])
         engines = {e["name"]: e for e in info["ocr"]["engines"]}
         self.assertIn("default", engines["easyocr"]["installInfo"])
@@ -1954,24 +1926,13 @@ class CliConfigTests(unittest.TestCase):
             self.assertRegex(entry["archive_sha256"], r"^[0-9a-f]{64}$", name)
             self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$", name)
             self.assertGreater(entry["size"], 0)
-        kokoro = manifest["kokoro"]
-        self.assertRegex(kokoro["revision"], r"^[0-9a-f]{40}$")
-        for path in ("config.json", "kokoro-v1_0.pth", "voices/af_heart.pt"):
-            self.assertRegex(kokoro["files"][path]["sha256"], r"^[0-9a-f]{64}$", path)
-        provider = (ROOT / "providers" / "kokoro").read_text()
-        speak = (ROOT / "bin" / "speak").read_text()
-        torch_voices = re.search(r"voice_path=\.kokoro\.voice\n\s*vs='([^']*)'", speak).group(1)
-        for voice in re.findall(r'"(a[fm]_[a-z]+|b[fm]_[a-z]+)"', torch_voices):
-            self.assertIn(f"voices/{voice}.pt", kokoro["files"], f"bundled voice {voice} has no digest")
-        # The ONNX engine's voices all live in one pinned voice pack.
-        onnx = manifest["kokoro_onnx"]["files"]
-        self.assertEqual(set(onnx), {"kokoro-v1.0.onnx", "voices-v1.0.bin"})
-        for name, entry in onnx.items():
-            self.assertRegex(entry["url"], r"^https://github\.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1\.0/", name)
+        kokoro = manifest["kokoro_audiocpp"]
+        self.assertEqual(set(kokoro["archives"]), {"x86_64", "aarch64"})
+        self.assertRegex(kokoro["files"]["kokoro-82m-q8_0.gguf"]["url"],
+                         r"^https://huggingface\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/")
+        for name, entry in (kokoro["archives"] | kokoro["files"]).items():
             self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$", name)
             self.assertGreater(entry["size"], 0)
-        self.assertIn("HF_HUB_OFFLINE=1", provider)
-        self.assertIn("weights_only=True", provider)
         self.assertNotIn("download_enabled=True", (ROOT / "ocr" / "easyocr").read_text())
 
     def test_privileged_helpers_are_fixed_paths_verified_at_use(self):
@@ -2212,17 +2173,6 @@ class CliConfigTests(unittest.TestCase):
         result = subprocess.run([ROOT / "ocr" / "easyocr"], input=(ROOT / "lib" / "ocr-probe.png").read_bytes(),
                                 capture_output=True, env={**env, "EASYOCR_PYTHON": str(fake_python),
                                                           "EASYOCR_MODELS": str(models), "TTS_OCR_LANGS": "eng"})
-        self.assertEqual(result.returncode, 65, result.stderr)
-        self.assertIn(b"failed verification", result.stderr)
-        self.assertFalse(marker.exists())
-        # Kokoro: the model directory has the right names with the wrong bytes.
-        kmodels = Path(self.temp.name, "kokoro-models")
-        (kmodels / "voices").mkdir(parents=True)
-        for name in ("config.json", "kokoro-v1_0.pth", "voices/af_heart.pt"):
-            (kmodels / name).write_bytes(b"tampered")
-        result = subprocess.run([ROOT / "providers" / "kokoro"], input=b"Probe.",
-                                capture_output=True, env={**env, "KOKORO_PYTHON": str(fake_python),
-                                                          "KOKORO_MODELS": str(kmodels), "TTS_VOICE": "af_heart"})
         self.assertEqual(result.returncode, 65, result.stderr)
         self.assertIn(b"failed verification", result.stderr)
         self.assertFalse(marker.exists())
@@ -3285,120 +3235,6 @@ class LanguageNameTableTests(unittest.TestCase):
         self.assertEqual(len(codes), len(set(codes)))
 
 
-class KokoroWarmSocketTests(unittest.TestCase):
-    """The warm engine's socket carries the text being read, so it must never
-    sit where another account could have put the directory or the server."""
-
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        base = Path(self.temp.name)
-        engine = base / "data" / "engines" / "kokoro_onnx"
-        (engine / "bin").mkdir(parents=True)
-        (engine / "models").mkdir()
-        lock = (ROOT / "lib" / "engines" / "kokoro_onnx.lock").read_bytes()
-        (engine / ".lock-sha256").write_text(hashlib.sha256(lock).hexdigest() + "\n")
-        # Sparse files of the shipped sizes, with the stamp that marks them
-        # verified, stand in for the 350 MB of real model data.
-        files = json.loads((ROOT / "lib" / "engines" / "models.json").read_text())["kokoro_onnx"]["files"]
-        for name, meta in files.items():
-            model = engine / "models" / name
-            with open(model, "wb") as handle:
-                handle.truncate(meta["size"])
-            st = model.stat()
-            (engine / "models" / f".{name}.verified").write_text(
-                f"{meta['sha256']} {st.st_ino}:{st.st_size}:{int(st.st_mtime)}\n")
-        self.log = base / "engine.log"
-        python = engine / "bin" / "python"
-        python.write_text(
-            "#!/bin/bash\n"
-            'printf "%s\\n" "${*:2}" >> "$KOKORO_STUB_LOG"\n'
-            'if [[ "$2" == serve ]]; then\n'
-            '  while [[ $# -gt 0 ]]; do [[ "$1" == --socket ]] && sock="$2"; shift; done\n'
-            "  python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' \"$sock\"\n"
-            "fi\n"
-        )
-        python.chmod(0o755)
-        config = base / "config.json"
-        config.write_text(json.dumps({"kokoro_onnx": {"keepWarm": 10}}))
-        self.state = base / "state"
-        self.env = {**os.environ, "TTS_PLUGIN_DIR": str(ROOT), "TTS_CONFIG": str(config),
-                    "TTS_DATA_DIR": str(base / "data"), "TTS_SILENT": "1",
-                    "XDG_STATE_HOME": str(self.state), "KOKORO_STUB_LOG": str(self.log)}
-        self.env.pop("XDG_RUNTIME_DIR", None)
-
-    def tearDown(self):
-        self.temp.cleanup()
-
-    def speak(self):
-        return subprocess.run([ROOT / "providers" / "kokoro_onnx"], input="hello",
-                              text=True, capture_output=True, env=self.env, timeout=60)
-
-    def test_without_a_runtime_dir_the_socket_stays_in_private_state(self):
-        run = self.state / "omarchy-tts-local" / "run"
-        run.mkdir(parents=True, mode=0o755)
-        run.chmod(0o755)
-        result = self.speak()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = self.log.read_text().splitlines()
-        self.assertEqual([c.split()[0] for c in calls], ["serve", "ask"])
-        for call in calls:
-            self.assertIn(f"--socket {run}/kokoro_onnx.sock", call)
-        self.assertNotIn("/tmp/omarchy-tts-local", self.log.read_text())
-        self.assertEqual(run.stat().st_mode & 0o777, 0o700)
-
-    def test_a_directory_it_cannot_trust_skips_the_warm_engine(self):
-        elsewhere = Path(self.temp.name, "someone-else")
-        elsewhere.mkdir()
-        (self.state / "omarchy-tts-local").mkdir(parents=True)
-        (self.state / "omarchy-tts-local" / "run").symlink_to(elsewhere)
-        result = self.speak()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([c.split()[0] for c in self.log.read_text().splitlines()], ["once"])
-        self.assertEqual(list(elsewhere.iterdir()), [])
-
-    def test_ask_sends_nothing_to_a_server_run_by_another_account(self):
-        import socket
-        import threading
-        name = f"_omarchy_tts_kokoro_engine_{time.time_ns()}"
-        loader = importlib.machinery.SourceFileLoader(
-            name, str(ROOT / "lib" / "kokoro_onnx_engine.py"))
-        engine = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
-        loader.exec_module(engine)
-        path = str(Path(self.temp.name, "engine.sock"))
-        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        listener.bind(path)
-        listener.listen(2)
-        listener.settimeout(10)
-        received = []
-
-        def serve_twice():
-            for _ in range(2):
-                connection, _ = listener.accept()
-                with connection:
-                    # One request line, then hang up like a server with
-                    # nothing to say; a refused client sends no line at all.
-                    data = b""
-                    while b"\n" not in data and (chunk := connection.recv(65536)):
-                        data += chunk
-                    received.append(data)
-
-        server = threading.Thread(target=serve_twice)
-        server.start()
-        args = unittest.mock.Mock(socket=path, voice="af_heart", speed=1.0, lang="en-us")
-        request = {"text": "private words", "voice": "af_heart", "speed": 1.0, "lang": "en-us"}
-        with unittest.mock.patch.object(engine, "read_request_fd3", return_value=request):
-            real_uid = os.getuid()
-            with unittest.mock.patch.object(engine.os, "getuid", return_value=real_uid + 1):
-                self.assertEqual(engine.ask(args), 75)
-            # The same server, now owned by this account, gets the request.
-            with contextlib.redirect_stdout(io.TextIOWrapper(io.BytesIO())):
-                engine.ask(args)
-        server.join(10)
-        listener.close()
-        self.assertEqual(received[0], b"")
-        self.assertIn(b"private words", received[1])
-
-
 class CpuSupportTests(unittest.TestCase):
     """The engines' pinned NumPy is built for x86-64-v2. A processor without
     it must get a plain sentence before any download, not a NumPy traceback."""
@@ -3423,15 +3259,6 @@ class CpuSupportTests(unittest.TestCase):
         with self.assertRaises(self.setup.CpuUnsupported) as caught:
             self.setup.check_cpu(self.V2, "aarch64")
         self.assertIn("aarch64", str(caught.exception))
-
-    def test_recommended_setup_installs_kokoro_on_the_cpu_and_selects_it(self):
-        source = SETUP.read_text()
-        branch = source[source.index('if target == "recommended":'):source.index('elif target == "piper":')]
-        self.assertIn('install_engine_transaction(\n                    "kokoro_onnx"', branch)
-        self.assertIn("gpu=False", branch)
-        self.assertIn('select_provider("kokoro_onnx", device="cpu")', branch)
-        self.assertIn('code="cpu_unsupported"', source)
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

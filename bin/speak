@@ -10,7 +10,7 @@ umask 077
 
 PLUGIN_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy-tts-local"
-DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/omarchy-tts-local"
+DATA_DIR="${TTS_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/omarchy-tts-local}"
 CONFIG="$USER_DIR/config.json"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/omarchy-tts-local"
 STATE_DIR="${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/omarchy-tts-local}"
@@ -363,7 +363,6 @@ voice_for_provider() { # voice_for_provider <name>
   case "$name" in
     piper) voice="$(cfg .piper.voice en_US-amy-medium)" ;;
     kokoro) voice="$(cfg .kokoro.voice af_heart)" ;;
-    kokoro_onnx) voice="$(cfg .kokoro_onnx.voice af_heart)" ;;
   esac
   printf '%s' "$voice"
 }
@@ -534,11 +533,7 @@ emit_info() {
         sort -u | jq -Rsc 'split("\n") | map(select(length>0))')" ;;
     kokoro)
       voice="$(voice_for_provider kokoro)"; voice_path=.kokoro.voice
-      vs='["af_heart","af_bella","af_nicole","af_sarah","am_adam","am_michael","bf_emma","bf_isabella","bm_george","bm_lewis"]' ;;
-    kokoro_onnx)
-      # The English voices in the bundled v1.0 voice pack.
-      voice="$(voice_for_provider kokoro_onnx)"; voice_path=.kokoro_onnx.voice
-      vs='["af_heart","af_alloy","af_aoede","af_bella","af_jessica","af_kore","af_nicole","af_nova","af_river","af_sarah","af_sky","am_adam","am_echo","am_eric","am_fenrir","am_liam","am_michael","am_onyx","am_puck","bf_alice","bf_emma","bf_isabella","bf_lily","bm_daniel","bm_fable","bm_george","bm_lewis"]' ;;
+      vs="$("$PLUGIN_DIR/bin/speak-voice" kokoro --json)" || vs='[]' ;;
     *) voice=""; voice_path=.voice; vs='[]' ;;
   esac
   local speaking=false
@@ -578,7 +573,6 @@ set_config() { # validated path value; forget proof tied to the old setting
   case "$path" in
     .piper.*) health_key=piper ;;
     .kokoro.*) health_key=kokoro ;;
-    .kokoro_onnx.*) health_key=kokoro_onnx ;;
     .ocr.langs) health_key=ocr:tesseract ;;
     .ocr.*.langs)
       if [[ "$path" =~ ^\.ocr\.([A-Za-z0-9._-]+)\.langs$ ]]; then
@@ -1055,6 +1049,7 @@ while [[ $# -gt 0 ]]; do
       [[ -n "$vtargets" ]] && shift || vtargets="$(provider_names)"
       vrc=0
       for vn in $vtargets; do
+        [[ "$vn" != kokoro_onnx ]] || vn=kokoro
         printf '%-14s ' "$vn"
         verify_provider "$vn"; case $? in
           0) echo "ok" ;;
@@ -1236,6 +1231,7 @@ fi
 
 # --- resolve provider -----------------------------------------------------
 PROVIDER="${PROVIDER:-$(cfg .provider piper)}"
+[[ "$PROVIDER" != kokoro_onnx ]] || PROVIDER=kokoro
 PROV_BIN="$(provider_path "$PROVIDER")" || die "no such provider: $PROVIDER (try --list)"
 
 export TTS_VOICE="$VOICE"
