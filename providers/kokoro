@@ -22,6 +22,9 @@ mode=play
 python3 "$TTS_PLUGIN_DIR/lib/kokoro_engine.py" "$mode" --device "$device" \
   --voice "${TTS_VOICE:-$voice}" --speed "${TTS_RATE:-1.0}" --idle "$((keep_warm * 60))" |
   {
-    read -r rate channels _backend || exit 1
+    read -r rate channels backend || exit 1
+    if [[ "${TTS_SILENT:-0}" == 1 ]]; then
+      printf 'Kokoro backend: %s\n' "$backend" >&2
+    fi
     play_raw "$rate" "$channels"
   }

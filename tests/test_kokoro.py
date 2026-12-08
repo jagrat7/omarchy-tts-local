@@ -121,6 +121,22 @@ class KokoroInstallTests(unittest.TestCase):
 
 
 class KokoroRuntimeTests(unittest.TestCase):
+    def test_backend_selection_prefers_discrete_then_integrated_then_cpu(self):
+        integrated = (0, engine.GGML_BACKEND_DEVICE_TYPE_IGPU, b"Intel UHD")
+        discrete = (1, 1, b"Quadro P3200")
+        intel = (b"vulkan", 0, b"Intel UHD")
+        quadro = (b"vulkan", 1, b"Quadro P3200")
+        cpu = (b"cpu", 0, b"Intel CPU")
+        for devices, preserve_order, expected in (
+            ([integrated, discrete], False, [quadro, intel, cpu]),
+            ([integrated, discrete], True, [intel, quadro, cpu]),
+            ([integrated], False, [intel, cpu]),
+            ([discrete], False, [quadro, cpu]),
+            ([], False, [cpu]),
+        ):
+            with self.subTest(devices=devices, preserve_order=preserve_order):
+                self.assertEqual(engine.backend_candidates(devices, cpu[2], preserve_order), expected)
+
     def test_private_runtime_fallback_and_symlink_refusal(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"XDG_RUNTIME_DIR": "", "XDG_STATE_HOME": tmp}):
             run = Path(tmp) / "omarchy-tts-local" / "run"
@@ -146,7 +162,7 @@ class KokoroRuntimeTests(unittest.TestCase):
                 self.assertTrue(engine.peer_is_owner(client))
 
     def test_long_text_retries_at_punctuation_without_replaying_audio(self):
-        fake_session = (None, None, b"streaming", b"cpu")
+        fake_session = (None, None, b"streaming", b"cpu:0 Intel CPU")
         sentence = "This is a sentence, and this is another clause"
         calls = []
 
@@ -158,7 +174,7 @@ class KokoroRuntimeTests(unittest.TestCase):
 
         with patch.object(engine, "run_piece", side_effect=synthesise):
             packets = list(engine.render(fake_session, {"text": sentence, "voice": "ff_siwis", "speed": 1.25}))
-        self.assertEqual(packets, [b"22050 1 cpu\n", b"\x01\x00", b"\x01\x00"])
+        self.assertEqual(packets, [b"22050 1 cpu:0 Intel CPU\n", b"\x01\x00", b"\x01\x00"])
         self.assertEqual(calls, [(sentence, "ff_siwis", 1.25), ("This is a sentence,", "ff_siwis", 1.25),
                                  ("and this is another clause", "ff_siwis", 1.25)])
 

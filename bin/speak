@@ -340,8 +340,13 @@ verify_provider() { # verify_provider <name>
       TTS_INPUT_CHARS=5 \
       bash -c 'exec "$0"' "$bin" <<< "Test." >/dev/null 2>"$error_file" || rc=$?
   if [[ $rc -eq 0 ]]; then
+    local backend=""
+    if [[ "$name" == kokoro ]]; then
+      backend="$(tail -c 800 "$error_file" | sed -n 's/^Kokoro backend: //p' | tail -n 1)"
+    fi
     rm -f "$error_file"
     [[ -z "$fingerprint" ]] || health_set "$name" ok "" "$fingerprint"
+    printf 'ok%s\n' "${backend:+ ($backend)}"
     return 0
   fi
   if [[ -s "$error_file" ]]; then
@@ -1052,7 +1057,7 @@ while [[ $# -gt 0 ]]; do
         [[ "$vn" != kokoro_onnx ]] || vn=kokoro
         printf '%-14s ' "$vn"
         verify_provider "$vn"; case $? in
-          0) echo "ok" ;;
+          0) ;;
           2) echo "not installed" ;;
           *) echo "FAILING"; vrc=1 ;;
         esac

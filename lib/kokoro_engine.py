@@ -24,6 +24,8 @@ from kokoro_assets import ESPEAK_DATA, LIBRARY, MODEL, engine_path, installed_ge
 
 MAX_TEXT_BYTES = 1_048_576
 MAX_REQUEST_BYTES = 6 * MAX_TEXT_BYTES + 512
+VULKAN_VISIBLE_DEVICES = "GGML_VK_VISIBLE_DEVICES"
+GGML_BACKEND_DEVICE_TYPE_IGPU = 2
 VOICE_CATALOGUE = Path(__file__).with_name("kokoro-voices.json")
 VOICE_GROUPS = json.loads(VOICE_CATALOGUE.read_bytes())
 VOICE_LANGUAGES = {f"{prefix}_{voice}": group["language"].encode()
@@ -78,10 +80,18 @@ def bind_native(path):
         "result_named_audio": (Int, Pointer, Size, Out(String), Out(Samples), Out(Size), Out(Int), Out(Int)),
         "result_free": (None, Pointer),
     }
-    for name, (result, *arguments) in functions.items():
-        fn = getattr(library, "audiocpp_" + name)
-        fn.restype, fn.argtypes = result, arguments
-        setattr(library, name, fn)
+    ggml_functions = {
+        "reg_by_name": (Pointer, String),
+        "reg_dev_count": (Size, Pointer),
+        "reg_dev_get": (Pointer, Pointer, Size),
+        "dev_type": (Int, Pointer),
+        "dev_description": (String, Pointer),
+    }
+    for prefix, signatures in (("audiocpp_", functions), ("ggml_backend_", ggml_functions)):
+        for name, (result, *arguments) in signatures.items():
+            fn = getattr(library, prefix + name)
+            fn.restype, fn.argtypes = result, arguments
+            setattr(library, name, fn)
     return library
 
 
@@ -90,6 +100,24 @@ def check(library, code, operation):
         detail = library.last_error()
         status = library.status_string(code).decode()
         raise AudioError(f"{operation} ({status})", detail)
+
+
+def backend_devices(library, name):
+    registry = library.reg_by_name(name)
+    devices = []
+    if registry:
+        for index in range(library.reg_dev_count(registry)):
+            device = library.reg_dev_get(registry, index)
+            devices.append((index, library.dev_type(device), library.dev_description(device) or b""))
+    return devices
+
+
+def backend_candidates(vulkan_devices, cpu_description, preserve_vulkan_order):
+    if not preserve_vulkan_order:
+        vulkan_devices = sorted(vulkan_devices, key=lambda device: device[1] == GGML_BACKEND_DEVICE_TYPE_IGPU)
+    candidates = [(b"vulkan", index, description) for index, _, description in vulkan_devices]
+    candidates.append((b"cpu", 0, cpu_description))
+    return candidates
 
 
 @contextmanager
@@ -118,15 +146,19 @@ def load(root, device, generation):
         cleanup.callback(library.model_free, model)
         mode = b"streaming" if library.model_supports(model, b"tts", b"streaming") == 1 else b"offline"
         threads = max(1, min(8, len(os.sched_getaffinity(0)) - 1))
-        backend = b"vulkan" if device == "gpu" else b"cpu"
-        config = BackendConfig(backend, 0, threads)
-        status = library.session_create(model, b"tts", mode, c.byref(config), None, c.byref(session))
-        if status and backend == b"vulkan":
-            backend = config.backend = b"cpu"
+        vulkan_devices = backend_devices(library, b"Vulkan") if device == "gpu" else []
+        cpu_devices = backend_devices(library, b"CPU")
+        cpu_description = cpu_devices[0][2] if cpu_devices else b""
+        candidates = backend_candidates(vulkan_devices, cpu_description, VULKAN_VISIBLE_DEVICES in os.environ)
+        for backend, index, description in candidates:
+            config = BackendConfig(backend, index, threads)
             status = library.session_create(model, b"tts", mode, c.byref(config), None, c.byref(session))
+            if not status:
+                break
         check(library, status, "session creation")
         cleanup.callback(library.session_free, session)
-        yield library, session, mode, backend
+        label = b" ".join((b"%s:%d" % (backend, index), *description.split()))
+        yield library, session, mode, label
 
 
 def split_point(text):
@@ -345,7 +377,8 @@ def warm_client(args, root, generation):
     if runtime is None:
         return None
     key = hashlib.sha256(os.fsencode(root) + generation.encode()
-                         + Path(__file__).read_bytes() + VOICE_CATALOGUE.read_bytes()).hexdigest()[:16]
+                         + Path(__file__).read_bytes() + VOICE_CATALOGUE.read_bytes()
+                         + json.dumps(os.environ.get(VULKAN_VISIBLE_DEVICES)).encode()).hexdigest()[:16]
     path = runtime / f"kc-{args.device}-{key}.sock"
     if len(os.fsencode(path)) >= 96:
         return None
