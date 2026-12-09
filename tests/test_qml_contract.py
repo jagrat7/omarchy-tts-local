@@ -201,12 +201,12 @@ class QmlContractTests(unittest.TestCase):
         self.assertIn("IntValidator { bottom: 0; top: 1048576 }", self.prefs)
         self.assertIn("Math.min(1048576", self.prefs)
 
-    def test_first_run_counts_only_usable_providers(self):
-        self.assertIn("readonly property bool hasUsableProvider", self.panel)
+    def test_first_run_checks_the_active_provider_and_stays_open_through_completion(self):
         self.assertIn('return m.status === "ready" || m.status === "untested"', self.utils)
-        self.assertIn("(controller.info.providers || []).some(Utils.isUsable)", self.panel)
+        self.assertIn("activeProvider && Utils.isUsable(activeProvider)", self.panel)
         self.assertIn("controller.setupLoaded", self.panel)
-        self.assertIn("!hasUsableProvider", self.panel)
+        self.assertIn("onNeedsSetupChanged: if (needsSetup) onboarding = true", self.panel)
+        self.assertIn("onCompleted: root.onboarding = false", self.panel)
 
     def test_setup_status_requires_a_successful_backend_response(self):
         start = self.controller.index("id: setupStatusProc")
@@ -334,13 +334,33 @@ class QmlContractTests(unittest.TestCase):
             self.assertIn(name, self.controller)
 
 class FirstRunContractTests(unittest.TestCase):
-    def test_kokoro_failure_offers_piper_unless_the_cpu_is_the_cause(self):
+    def test_onboarding_uses_provider_metadata_and_waits_for_a_choice(self):
         wizard = (ROOT / "components" / "FirstRunWizard.qml").read_text()
-        self.assertIn('controller.setupJob.code === "cpu_unsupported"', wizard)
-        self.assertIn("visible: root.kokoroFailed && !root.cpuUnsupported && !root.busy", wizard)
-        self.assertIn('root.controller.selectProvider("piper", false); root.controller.startSetup("piper")', wizard)
-        self.assertIn('root.controller.startSetup("recommended")', wizard)
+        confirm = (ROOT / "components" / "EngineConfirm.qml").read_text()
+        self.assertIn("root.controller.info.providers", wizard)
+        self.assertIn("delegate: EngineConfirm", wizard)
+        self.assertIn('mode: "choose"', wizard)
+        self.assertIn("onProviderChosen: function(device, install) { root.choose(modelData.name, device, install) }", wizard)
+        self.assertIn("root.devices.map", confirm)
+        self.assertIn("root.installDevice, !root.canUse", confirm)
+        self.assertNotIn('Component.onCompleted', wizard)
+        self.assertNotIn('"recommended"', wizard)
 
+    def test_onboarding_retry_keeps_the_choice_and_can_return_to_the_picker(self):
+        wizard = (ROOT / "components" / "FirstRunWizard.qml").read_text()
+        self.assertIn("root.controller.setupProvider(root.choice.provider, root.choice.device, root.choice.install)", wizard)
+        self.assertIn("root.job.retryable !== false", wizard)
+        self.assertIn("onClicked: root.choice = null", wizard)
+        self.assertIn("onClicked: root.completed()", wizard)
+
+    def test_install_waits_for_successful_device_and_provider_writes(self):
+        controller = (ROOT / "components" / "TtsController.qml").read_text()
+        setup = controller[controller.index("function setupProvider"):controller.index("function installProvider")]
+        self.assertIn('setConfig("." + provider + ".device", device, function(ok)', setup)
+        self.assertIn("if (ok) selectProvider(provider, false, completeSelection)", setup)
+        self.assertIn('if (!ok) {', setup)
+        self.assertIn("} else if (install) {\n        startSetup(provider)", setup)
+        self.assertIn("Qt.callLater(root.finishConfig, exitCode === 0 && exitStatus === 0)", controller)
 
 class ProcessExitContractTests(unittest.TestCase):
     def test_every_controller_exit_handler_ignores_killed_runs(self):
@@ -351,6 +371,9 @@ class ProcessExitContractTests(unittest.TestCase):
         self.assertTrue(handlers, "no onExited handlers found")
         for params, body in handlers:
             self.assertIn("exitStatus", params)
+            if "root.finishConfig" in body:
+                self.assertIn("exitCode === 0 && exitStatus === 0", body)
+                continue
             self.assertIn("if (exitStatus !== 0) return", body)
 
 

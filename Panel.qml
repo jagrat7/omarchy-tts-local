@@ -41,11 +41,10 @@ Panel {
     controller.verifyProvider(p.name)
   }
   readonly property var activeOcrEngine: Utils.byName(controller.info.ocr?.engines || [], controller.ocrEngine)
-  property bool setupSkipped: false
-  readonly property bool hasUsableProvider: (controller.info.providers || []).some(Utils.isUsable)
-  readonly property bool needsSetup: controller.infoLoaded && controller.setupLoaded
-                                     && !controller.setup.ready
-                                     && !hasUsableProvider && !setupSkipped
+  property bool onboarding: false
+  readonly property bool needsSetup: onboarding || (controller.infoLoaded && controller.setupLoaded
+                                     && !controller.setup.ready && !(activeProvider && Utils.isUsable(activeProvider)))
+  onNeedsSetupChanged: if (needsSetup) onboarding = true
   // PanelKeyCatcher's all-or-nothing `blocked` switch cannot both preserve
   // native control keys and contain Tab inside this popup. Track any focused
   // descendant instead: the handler below always owns Tab, then yields every
@@ -225,7 +224,7 @@ Panel {
 
         FirstRunWizard {
           width: parent.width; visible: root.needsSetup; controller: controller; foreground: root.fg
-          onSkipped: root.setupSkipped = true
+          onCompleted: root.onboarding = false
         }
 
         // Each tab is a component; the panel decides which one shows.

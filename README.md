@@ -35,10 +35,11 @@ you drag. Speech (Kokoro or Piper) and OCR (Tesseract or EasyOCR) run locally.
 omarchy plugin add https://github.com/jagrat7/omarchy-tts-local.git --enable
 ```
 
-Click the speaker icon in the bar. The first-run screen installs Kokoro, which
-runs on the CPU (about 480 MB). If Kokoro can't run on this computer, the
-screen says why and offers Piper instead. Shortcuts are set up from the Keys
-tab, and other providers from the Providers tab.
+Click the speaker icon in the bar and choose a speech provider. The first-run
+screen shows download sizes and CPU or GPU options where available. Setup
+starts when you press Install. If setup fails, you can retry or pick another
+provider. Use the Keys tab to set up shortcuts and the Providers tab to switch
+engines later.
 
 ## Uninstall
 
@@ -69,7 +70,7 @@ the selection or stop.
 
 | Provider | Download | Notes |
 |----------|----------|-------|
-| Kokoro ONNX | ~480 MB CPU, ~2.3 GB GPU | **Default and recommended.** Natural voices on the CPU, 27 English voices (American and British). The GPU option needs NVIDIA |
+| Kokoro ONNX | ~480 MB CPU, ~2.3 GB GPU | Natural voices on the CPU, 27 English voices (American and British). The GPU option needs NVIDIA |
 | Piper | ~230 MB, ~60 MB per extra voice | The fallback for weaker PCs and for languages other than English. 170+ voices in 50+ languages |
 | Kokoro PyTorch | ~6 GB | Same voices, several seconds to start each time |
 
