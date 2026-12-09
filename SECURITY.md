@@ -21,23 +21,22 @@ contents, or screenshots in a report. Only the latest release is supported.
 Everything the plugin installs after the initial `omarchy plugin add` is fixed
 by the reviewed commit:
 
-- **Engine code**: `lib/engines/<engine>.lock` is the complete dependency
-  closure for Linux x86_64 / Python 3.12 with a SHA-256 for every wheel,
-  compiled reproducibly (`lib/engines/EXCLUDE_NEWER`); the installer applies it
-  with `uv pip sync --require-hashes --only-binary :all:`, so nothing outside
-  the lock can be installed and no source build can run. A dependency that
-  publishes no wheel is shipped as a reviewed, reproducibly built wheel in
-  `lib/engines/wheels` (digests in `SHA256SUMS`, checked before `uv` runs).
-- **Model artefacts**: `lib/engines/models.json` (EasyOCR, Kokoro) and
-  `lib/piper-voices.sha256` (Piper voices) name fixed sources and digests:
-  Kokoro and Piper files come from one immutable repository revision; EasyOCR
-  archives come from fixed GitHub release-asset URLs, whose content is bound
-  by the shipped digest (a re-uploaded asset fails closed). Downloads that do
-  not match are discarded; library downloaders are never enabled and the
-  Hugging Face hub client runs offline.
-- **Engines from earlier releases**: each environment records the digest of
-  the lock that built it; an environment without this release's digest is
-  treated as not installed.
+- **Python engines** use the complete Piper and EasyOCR dependency closures in
+  `lib/engines/<engine>.lock`. The installer applies them with
+  `uv pip sync --require-hashes --only-binary :all:`. The installed lock
+  digest must match this release's lock before an environment can run.
+- **Kokoro** uses pinned audio.cpp release archives, eSpeak data and an
+  immutable GGUF revision, each checked for size and SHA-256. Extraction
+  accepts only the named members, with fixed file digests and internal library
+  link targets. Setup stages the result and tests speech before committing.
+  A probe compares the verified files' identities with setup's stamp. Every
+  new worker also rehashes the installed bytes before loading native code.
+  The warm socket stays in an owner-only runtime directory and checks the
+  peer UID in both directions.
+- **Models and Piper voices** use fixed sources with digests in
+  `lib/engines/models.json` and `lib/piper-voices.sha256`. EasyOCR archives
+  and the selected members are both verified. Piper voice pairs come from an
+  immutable repository revision. Speaking and OCR use local files.
 - **Privilege boundary**: `pkexec` and `pacman` are used at fixed canonical
   paths, verified root-owned and unwritable by others up to `/`, immediately
   before each call.

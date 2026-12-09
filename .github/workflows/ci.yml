@@ -46,7 +46,7 @@ jobs:
           exit "$test_status"
 
       - name: Python syntax
-        run: python3 -m py_compile bin/speak-bindings bin/speak-setup lib/sanitize.py tests/*.py
+        run: python3 -m py_compile bin/speak-bindings bin/speak-setup lib/*.py tests/*.py
 
       - name: Shell syntax
         run: |
@@ -70,15 +70,15 @@ jobs:
       - name: Engine locks apply in hash-enforcing, wheel-only mode
         run: |
           set -euo pipefail
-          for engine in piper kokoro easyocr; do
+          for engine in piper easyocr; do
             uv venv --quiet --relocatable --python 3.12 "$RUNNER_TEMP/$engine"
             if [[ "$engine" == piper ]]; then
-              uv pip sync --quiet --python "$RUNNER_TEMP/$engine/bin/python" --require-hashes --only-binary :all: --find-links lib/engines/wheels "lib/engines/$engine.lock"
+              uv pip sync --quiet --python "$RUNNER_TEMP/$engine/bin/python" --require-hashes --only-binary :all: "lib/engines/$engine.lock"
               "$RUNNER_TEMP/$engine/bin/python" -c "import piper"
             else
               # torch-sized closures are resolved, not downloaded: this proves every
               # requirement has a hashed wheel for this platform.
-              uv pip install --dry-run --python "$RUNNER_TEMP/$engine/bin/python" --require-hashes --only-binary :all: --find-links lib/engines/wheels -r "lib/engines/$engine.lock"
+              uv pip install --dry-run --python "$RUNNER_TEMP/$engine/bin/python" --require-hashes --only-binary :all: -r "lib/engines/$engine.lock"
             fi
           done
 
@@ -138,13 +138,12 @@ jobs:
       - name: Sync every lock in hash-enforcing, wheel-only mode and import the engine
         run: |
           set -euo pipefail
-          for engine in piper kokoro easyocr; do
+          for engine in piper easyocr; do
             uv --no-config venv --quiet --relocatable --python 3.12 "$RUNNER_TEMP/$engine"
             uv --no-config pip sync --quiet --python "$RUNNER_TEMP/$engine/bin/python" \
-              --require-hashes --only-binary :all: --find-links lib/engines/wheels "lib/engines/$engine.lock"
+              --require-hashes --only-binary :all: "lib/engines/$engine.lock"
             case "$engine" in
               piper)   "$RUNNER_TEMP/$engine/bin/python" -c "import piper" ;;
-              kokoro)  "$RUNNER_TEMP/$engine/bin/python" -c "import kokoro, spacy, docopt" ;;
               easyocr) "$RUNNER_TEMP/$engine/bin/python" -c "import easyocr" ;;
             esac
             echo "$engine: $(uv --no-config pip freeze --python "$RUNNER_TEMP/$engine/bin/python" | wc -l) packages"

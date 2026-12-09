@@ -43,7 +43,9 @@ engines later.
 
 ## Uninstall
 
-Remove the shortcuts from the Keys tab, then:
+Remove the shortcuts from the Keys tab. In Providers, use **Uninstall** to
+remove downloaded engines and **Remove older Kokoro installs** to reclaim
+space used by previous versions. Then run
 
 ```bash
 omarchy plugin remove io.github.jagrat7.omarchy-tts-local
@@ -68,28 +70,22 @@ the selection or stop.
 
 ## Providers
 
-| Provider | Download | Notes |
-|----------|----------|-------|
-| Kokoro ONNX | ~480 MB CPU, ~2.3 GB GPU | Natural voices on the CPU, 27 English voices (American and British). The GPU option needs NVIDIA |
-| Piper | ~230 MB, ~60 MB per extra voice | The fallback for weaker PCs and for languages other than English. 170+ voices in 50+ languages |
-| Kokoro PyTorch | ~6 GB | Same voices, several seconds to start each time |
+| Provider | Installed size | Notes |
+|----------|----------------|-------|
+| Kokoro | ~345 MB on x86-64 | **Default and recommended.** 41 voices across English (US and UK), Spanish, French, Hindi, Italian and Brazilian Portuguese |
+| Piper | ~230 MB, ~60 MB per extra voice | Lighter fallback with 170+ voices in 50+ languages |
 
-**What runs it.** Both engines need a 64-bit Intel or AMD processor with
-SSE4.2: Intel from about 2009 (first-generation Core i3/i5/i7) and AMD from
-about 2011 (Bulldozer, then every Ryzen). ARM computers aren't supported yet.
-Setup checks this before downloading anything and says plainly if the
-processor can't run them.
+Kokoro uses audio.cpp and a quantized GGUF model. The CPU and GPU options share
+one install (257 MB download on x86-64). GPU mode uses system Vulkan and falls
+back to CPU if Vulkan cannot start. The audio.cpp packages target Linux
+x86-64 and ARM64 with glibc 2.28 or later. Managed Piper and EasyOCR installs
+require x86-64 with SSE4.2.
 
-**Which to pick.** Kokoro's speed depends on how fast a single CPU core is,
-not on how many cores there are. Any desktop Core i5 or Ryzen 5 from the last
-several years makes speech several times faster than it plays. Low-power
-Celeron, Pentium N-series and Atom chips may pause between sentences, so use
-Piper there. Piper is also the choice when disk space is tight or you want a language
-other than English.
-
-Kokoro ONNX stays loaded for 10 idle minutes. Set
-`speak --set .kokoro_onnx.keepWarm 0` to disable that. A provider is marked
-Ready only after it has produced speech on this machine.
+Kokoro stays loaded for 10 idle minutes. Set
+`speak --set .kokoro.keepWarm 0` to disable that. A provider is marked Ready
+after it has produced speech on this machine. Older Kokoro installs need a
+one-time setup download. The active Kokoro voice, device and speaking rate
+carry over from the previous configuration.
 
 ## Screen reading
 
@@ -116,10 +112,12 @@ speak --snip                       # drag a region
 speak --window                     # the focused window
 speak --screen                     # the focused monitor
 speak --stop                       # stop
-speak --provider kokoro_onnx       # another provider for one run
-speak --verify kokoro_onnx         # check a provider works, silently
+speak --provider kokoro            # another provider for one run
+speak --verify kokoro             # check a provider works, silently
 speak --set .rate 1.2              # change a setting
 
+speak-voice kokoro                 # list bundled Kokoro voices by language
+speak-voice use ef_dora            # choose a bundled Spanish voice
 speak-voice available              # list downloadable Piper voices
 speak-voice add en_GB-alba-medium  # download one
 speak-voice use en_GB-alba-medium  # make it the default

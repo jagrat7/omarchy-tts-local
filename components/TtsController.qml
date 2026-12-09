@@ -171,14 +171,11 @@ Item {
   // Choosing something not yet proven proves it, once the choice has landed.
   function selectProvider(name, verify, finished) { if (verify) afterConfigVerify = name; setConfig(".provider", name, finished) }
   // Only providers that declare `# devices:` offer this; the config layer
-  // accepts cpu or gpu for exactly those paths. `then` runs once the write
-  // has landed, so a test or install never reads the previous device.
+  // accepts cpu or gpu for those paths.
   property string afterConfigVerify: ""
-  property string afterConfigSetup: ""
   function setDevice(provider, device, then) {
-    if (["kokoro", "kokoro_onnx"].indexOf(provider) < 0 || ["cpu", "gpu"].indexOf(device) < 0) return
+    if (provider !== "kokoro" || ["cpu", "gpu"].indexOf(device) < 0) return
     if (then === "verify") afterConfigVerify = provider
-    else if (then === "install") afterConfigSetup = provider === "kokoro_onnx" ? "kokoro_onnx_" + device : provider
     setConfig("." + provider + ".device", device)
   }
   // Proving a backend takes seconds and makes no sound; `verifying` lets the
@@ -263,11 +260,11 @@ Item {
     }
   }
   function installProvider(provider) {
-    var targets = ({ "piper": "piper", "kokoro": "kokoro", "kokoro_onnx": "kokoro_onnx", "easyocr": "easyocr" })
+    var targets = ({ "piper": "piper", "kokoro": "kokoro", "easyocr": "easyocr" })
     if (targets[provider]) startSetup(targets[provider])
   }
   function uninstall(target) {
-    var targets = ["piper", "kokoro", "kokoro_onnx_cpu", "kokoro_onnx_gpu", "easyocr"]
+    var targets = ["piper", "kokoro", "kokoro_legacy", "easyocr"]
     if (targets.indexOf(target) >= 0) action([setupBin, "uninstall", target])
   }
   function cancelSetup() { if (setupCancellable) action([setupBin, "cancel"]) }
@@ -287,7 +284,6 @@ Item {
     if (finished) finished(ok)
     if (configProc.running) return
     if (configQueue.length > 0) { runNextConfig(); return }
-    if (afterConfigSetup !== "") { var target = afterConfigSetup; afterConfigSetup = ""; startSetup(target) }
     if (afterConfigVerify !== "") { var name = afterConfigVerify; afterConfigVerify = ""; verifyProvider(name) }
     else if (afterConfigVerifyOcr !== "") { var engine = afterConfigVerifyOcr; afterConfigVerifyOcr = ""; verifyOcrEngine(engine) }
     refresh()

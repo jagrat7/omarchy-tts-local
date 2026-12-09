@@ -8,17 +8,13 @@ import "utils.js" as Utils
 
 // Confirmation for installing or removing any engine the plugin manages,
 // speech or OCR. Sizes and notes come from the engine's own `# installsize:`
-// and `# installnote:` headers (per device with a `-cpu`/`-gpu` suffix), as
-// `speak --info` reports them under installInfo.
+// and `# installnote:` headers reported by `speak --info`.
 Rectangle {
   id: root
   // The provider or OCR engine object from `speak --info`, or null to hide.
   property var target: null
   // "install", "uninstall", or "choose" during onboarding.
   property string mode: "install"
-  // Install: set when switching the target to this device; empty installs
-  // (or repairs) the device it is configured with.
-  property string device: ""
   // Uninstall: the engine in use, so removing it can say what will stop.
   property string activeName: ""
   property string inUseWarning: "This is the voice in use. Pick another provider afterwards or the shortcuts will stop speaking."
@@ -32,27 +28,14 @@ Rectangle {
   readonly property bool removing: mode === "uninstall"
   readonly property bool choosing: mode === "choose"
   readonly property string name: target ? String(target.title || target.name || "") : ""
-  readonly property bool switching: mode === "install" && device !== ""
-  readonly property bool repairing: !removing && !switching && !!target && target.status === "failing"
+  readonly property bool repairing: !removing && !!target && target.status === "failing"
+  readonly property var info: ((target && target.installInfo) || {})["default"] || {}
   readonly property var devices: target ? target.devices || [] : []
   property string chosenDevice: ""
-  readonly property string installDevice: choosing
-    ? (chosenDevice || (target && target.device) || devices[0] || "")
-    : (switching ? device : String((target && target.device) || ""))
+  readonly property string installDevice: chosenDevice || String((target && target.device) || "") || devices[0] || ""
   readonly property bool canUse: choosing && !!target &&
     (installDevice === (target.device || "") ? Utils.isUsable(target) : (target.installedDevices || []).includes(installDevice))
-  // Only an engine with a separate build per device (an installInfo entry per
-  // device) is removed per device; Kokoro PyTorch runs either way from one
-  // build and is removed whole.
-  readonly property var removableDevices: target ? (target.installedDevices || []).filter(function(d) {
-    return !!((target.installInfo || {})[d]) }) : []
   readonly property bool removesInUse: removing && !!target && target.name === activeName
-    && (removableDevices.length === 0 || removableDevices.indexOf(String(target.device || "")) >= 0)
-  function details(device) {
-    var info = (target && target.installInfo) || {}
-    return info[device] || info["default"] || {}
-  }
-  function engineTarget(device) { return device ? target.name + "_" + device : target.name }
 
   visible: target !== null
   width: parent ? parent.width : implicitWidth
@@ -69,9 +52,7 @@ Rectangle {
       width: parent.width; wrapMode: Text.WordWrap; textFormat: Text.PlainText
       text: root.choosing ? root.name
           : root.removing ? "Uninstall " + root.name + "?"
-          : root.switching ? "Run " + root.name + " on the " + root.device.toUpperCase() + "?"
-          : (root.repairing ? "Repair " : "Install ") + root.name
-            + (root.installDevice ? " for the " + root.installDevice.toUpperCase() : "") + "?"
+          : (root.repairing ? "Repair " : "Install ") + root.name + "?"
       color: root.foreground; font.family: root.fontFamily; font.pixelSize: Style.font.body
       font.bold: root.choosing
     }
@@ -84,13 +65,11 @@ Rectangle {
       onSelected: function(device) { root.chosenDevice = device }
     }
     Text {
-      readonly property var info: root.details(root.removing ? (root.removableDevices.length === 1 ? root.removableDevices[0] : "") : root.installDevice)
-      visible: root.removing ? root.removableDevices.length < 2 && !!info.size
-                             : root.canUse || !!(info.size || info.note)
+      visible: root.removing ? !!root.info.size : root.canUse || !!(root.info.size || root.info.note)
       width: parent.width; wrapMode: Text.WordWrap; textFormat: Text.PlainText
-      text: root.removing ? "Frees " + info.size + "."
+      text: root.removing ? "Frees " + root.info.size + "."
           : root.canUse ? "Installed"
-          : "󰀪  " + (info.size ? "Downloads " + info.size + (info.note ? ". " : "") : "") + (info.note || "")
+          : "󰀪  " + (root.info.size ? "Uses " + root.info.size + " of disk space. " : "") + (root.info.note || "")
       color: root.removing ? Commons.Color.muted : Commons.Color.accent
       font.family: root.fontFamily; font.pixelSize: Style.font.caption
     }
@@ -101,32 +80,22 @@ Rectangle {
       color: Commons.Color.urgent; font.family: root.fontFamily; font.pixelSize: Style.font.caption
     }
     Text {
-      visible: !root.choosing
+      visible: !root.choosing && !root.removing
       width: parent.width; wrapMode: Text.WordWrap
-      text: !root.removing ? "Tested before it replaces anything; rolled back if it fails."
-          : root.removableDevices.length > 1 ? "Choose which engine to remove; the other keeps working."
-          : "You can install it again later."
+      text: "Tested before setup finishes. Setup rolls back if the test fails."
       color: Commons.Color.muted; font.family: root.fontFamily; font.pixelSize: Style.font.caption
     }
     Flow {
       width: parent.width; spacing: 8
       Button { visible: !root.choosing; text: "Cancel"; bordered: true; focusable: true; onClicked: root.cancelled() }
-      Repeater {
-        model: root.removing && root.removableDevices.length > 1 ? root.removableDevices
-             : [root.removing && root.removableDevices.length === 1 ? root.removableDevices[0] : ""]
-        delegate: Button {
-          required property string modelData
-          text: root.choosing ? (root.canUse ? "Use " : "Install ") + root.name
-              : !root.removing ? (root.switching ? "Download and switch" : root.repairing ? "Repair" : "Download and install")
-              : root.removableDevices.length > 1
-                ? "Remove " + modelData.toUpperCase() + " engine" + (root.details(modelData).size ? " (" + root.details(modelData).size + ")" : "")
-                : "Uninstall"
-          bordered: true; focusable: true; foreground: root.removing ? Commons.Color.urgent : Commons.Color.accent
-          enabled: !root.choosing || root.canUse || !!(root.target && root.target.install)
-          onClicked: {
-            if (root.choosing) root.providerChosen(root.installDevice, !root.canUse)
-            else root.confirmed(root.target ? root.engineTarget(modelData) : "")
-          }
+      Button {
+        text: root.choosing ? (root.canUse ? "Use " : "Install ") + root.name
+            : root.removing ? "Uninstall" : root.repairing ? "Repair" : "Download and install"
+        bordered: true; focusable: true; foreground: root.removing ? Commons.Color.urgent : Commons.Color.accent
+        enabled: !root.choosing || root.canUse || !!(root.target && root.target.install)
+        onClicked: {
+          if (root.choosing) root.providerChosen(root.installDevice, !root.canUse)
+          else root.confirmed(root.target ? root.target.name : "")
         }
       }
     }

@@ -11,7 +11,7 @@ remains independently useful and testable.
 - `lib/health.sh` owns shared, atomic health-cache invalidation.
 - `lib/sanitize.py` is the one sanitizer used for speech and live preview.
 - provider executables declare small metadata headers consumed by `--info`.
-- `bin/speak-voice` owns Piper catalogue/download lifecycle.
+- `bin/speak-voice` owns the Piper catalogue and downloads and lists bundled Kokoro voices.
 - `bin/speak-bindings` owns only the text between its markers in
   `~/.config/hypr/bindings.lua`; it backs up and validates every write. Its
   private JSON stores only chord choices—labels, commands, and installation
@@ -31,12 +31,17 @@ credential or sends selected text or captures off the machine.
 
 ## Configuration
 
-`config.json` schema version 6 is additive and backwards compatible. Startup
+`config.json` schema version 7 is additive and backwards compatible. Startup
 fills missing defaults without replacing existing values. Schema 5 removes the
 retired cloud providers' settings and moves a configuration that selected one
 of them (or a cloud OCR engine) to Piper or Tesseract. Schema 6 maps a saved
 `.ui.lastTab` from the old six tabs onto the five, so a panel last left on
-Screen reopens on Providers. The panel now always opens on Overview, so
+Screen reopens on Providers. Schema 7 maps a selected `kokoro_onnx` provider
+and its voice, device and idle settings to `kokoro`, preserving the shared
+speech rate. Keeping the `kokoro` provider ID preserves existing scripts and
+PyTorch settings. The audio.cpp install lives under `engines/kokoro_audiocpp`.
+The existing uninstall flow offers explicit cleanup of the three legacy paths.
+The panel now always opens on Overview, so
 `.ui.lastTab` is still validated but no longer read. Invalid JSON, oversized
 files, and unsafe nested shapes are preserved with an `.invalid.<timestamp>`
 suffix before type-safe defaults are restored. Writes are limited to an
@@ -82,8 +87,10 @@ invocation repairs artifacts left by abrupt process death or power loss.
 - Keys use Omarchy's current Lua configuration, not the obsolete `.conf` file
   in the original mockup.
 - Provider installs use reviewed Omarchy/uv commands and require confirmation.
-- Direct engine packages are release-pinned; Kokoro deliberately uses an
-  isolated Python 3.12 because its published metadata excludes newer Python.
+- Kokoro uses system Python and ctypes to call the audio.cpp C ABI. Each
+  device keeps a warm native model session in a private Unix-socket worker.
+  Requests carry text through stdin and the socket. The worker sends PCM with
+  the actual rate and channel count, and closes after the configured idle time.
 - The cloud providers and OCR engines were removed when this fork went
   local-only, so the plugin keeps no credentials at all.
 - Raw PCM uses mpv JSON IPC when available, with pw-cat/aplay fallback. Live
@@ -147,28 +154,11 @@ release newer than that instant is admitted by name with
 GHSA-78g4-xqwv-q3g8), so the fix lands without moving every other pin. CI fails if the
 locks do not regenerate byte-for-byte or if any requirement lacks a wheel.
 
-A dependency with no published wheel (today only `docopt`, via
-kokoro → misaki → num2words) is served from the reviewed flat index
-`lib/engines/wheels`. Its wheel is built reproducibly from the hash-verified
-sdist so a reviewer can recreate it bit-for-bit:
+Locks are maintained with the uv release in `lib/engines/UV_VERSION`.
 
-```bash
-curl -sSLO https://files.pythonhosted.org/packages/a2/55/8f8cab2afd404cf578136ef2cc5dfb50baa1761b68c9da1fb1e4eed343c9/docopt-0.6.2.tar.gz
-echo '49b3a825280bd66b3aa83585ef59c4a8c82f2c8a522dbe754a8bc8d08c85c491  docopt-0.6.2.tar.gz' | sha256sum -c
-tar xzf docopt-0.6.2.tar.gz && cd docopt-0.6.2
-SOURCE_DATE_EPOCH=0 uv build --wheel --out-dir ../dist .
-sha256sum ../dist/docopt-0.6.2-py2.py3-none-any.whl   # must match lib/engines/wheels/SHA256SUMS
-```
-
-The shipped wheel was produced by uv 0.12.8 with setuptools 84.0.0 as the
-build backend (recorded in its `WHEEL` metadata) under `umask 022`. If a
-later backend changes the metadata and the hash no longer matches, compare
-the payload instead: `docopt.py` and `LICENSE-MIT` inside the wheel must be
-byte-identical to the files in the verified sdist. Locks are maintained with
-the uv release in `lib/engines/UV_VERSION`; `tools/pin-engines lock` refuses
-any other.
-
-To bump a model, edit `lib/engines/models.json` by hand with the new immutable
-source and digest, then run `models` to prove it. A digest that no longer
-matches is the event the manifest exists to catch, so the tool never rewrites
-one.
+To bump a model or audio.cpp, edit `lib/engines/models.json` with the pinned
+source, byte count and SHA-256. For audio.cpp, review each architecture archive
+and record the size and SHA-256 of each regular member and the exact targets
+of the packaged library symlinks. Update `lib/kokoro-voices.json` if the
+voice inventory changes. Run `tools/pin-engines models` to verify source
+downloads, then install and test CPU and Vulkan synthesis.

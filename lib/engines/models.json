@@ -18,73 +18,237 @@
       }
     }
   },
-  "kokoro": {
-    "note": "hexgrad/Kokoro-82M at one immutable revision; model digests are the hub's LFS object ids, config.json was downloaded and hashed.",
-    "repo": "hexgrad/Kokoro-82M",
-    "revision": "f3ff3571791e39611d31c381e3a41a3af07b4987",
-    "files": {
-      "config.json": {
-        "sha256": "5abb01e2403b072bf03d04fde160443e209d7a0dad49a423be15196b9b43c17f",
-        "size": 2351
+  "kokoro_audiocpp": {
+    "archives": {
+      "x86_64": {
+        "url": "https://github.com/pingdotgg/audio.cpp/releases/download/t3-2026.11.30/audio-t3-2026.11.30-lib-linux-x64-vulkan.tar.gz",
+        "size": 49079881,
+        "sha256": "9d692b5b190dc7da6cb7fbc01bbe9dea1c874e288751a91d392aebb11e3d109a",
+        "members": {
+          "LICENSE": {
+            "size": 10277,
+            "sha256": "b9523d48ad1651a1ad4d14764212cf224eea3dc350061e6cf701afd586610af7"
+          },
+          "include/audiocpp.h": {
+            "size": 32184,
+            "sha256": "82ab33d301b82a145b961c9be2b607a9a09b5a19d52f1b96bf0bcb2d710e665e"
+          },
+          "libs/libaudiocpp.so": {
+            "link": "libaudiocpp.so.0"
+          },
+          "libs/libaudiocpp.so.0": {
+            "link": "libaudiocpp.so.0.1.0"
+          },
+          "libs/libaudiocpp.so.0.1.0": {
+            "size": 58142264,
+            "sha256": "a1376ae234fa2c0a1b4145e9191022e609449e1ea9b38e2c6c4ba2a70997fed4"
+          },
+          "libs/libggml-base.so": {
+            "link": "libggml-base.so.0"
+          },
+          "libs/libggml-base.so.0": {
+            "link": "libggml-base.so.0.12.0"
+          },
+          "libs/libggml-base.so.0.12.0": {
+            "size": 901992,
+            "sha256": "7ede297f6240c9ec21c06e7a367abed822bd51d186a3ac4fe5677c795677e931"
+          },
+          "libs/libggml-cpu-alderlake.so": {
+            "size": 1207480,
+            "sha256": "b6a3590a988a3658e17c41c1d9fc2718a519ad728bced230b552949f8f0ab94c"
+          },
+          "libs/libggml-cpu-cannonlake.so": {
+            "size": 1454872,
+            "sha256": "a7f7bfd5dc3defba59774131b3aefe9bec888f4a2c220ba33250a8ddc4140c31"
+          },
+          "libs/libggml-cpu-cascadelake.so": {
+            "size": 1454872,
+            "sha256": "b5c530d5e929a11b79420d7769d887a4e3f3ffe91857cd8172f2915bfca5303f"
+          },
+          "libs/libggml-cpu-cooperlake.so": {
+            "size": 1450936,
+            "sha256": "61977dc3f9f5d081454a2f95288e32890a19c60f5f165b6fe08e9a468591e60e"
+          },
+          "libs/libggml-cpu-haswell.so": {
+            "size": 1207480,
+            "sha256": "433591c49eb88928d23a94161cd98ed6a70b45e315876a97dfb396a065f839bd"
+          },
+          "libs/libggml-cpu-icelake.so": {
+            "size": 1454872,
+            "sha256": "9fc1b29712e8668ad8e9242b0f83ec394999085f5c57f6f439618b24c2e82d48"
+          },
+          "libs/libggml-cpu-ivybridge.so": {
+            "size": 1140512,
+            "sha256": "0cbdbeaecfd19af2bef66f74d9ef2a13c5cd64d543be9a5c4ab98d9b3bf78281"
+          },
+          "libs/libggml-cpu-piledriver.so": {
+            "size": 1136344,
+            "sha256": "a07d51f3d9f0eb61e2e8c210cbd534dbc81dbe05ee0bbd88a938a1328b5439ab"
+          },
+          "libs/libggml-cpu-sandybridge.so": {
+            "size": 1131200,
+            "sha256": "3f73fb9cc646f43379d3f74f6920864cf4655dc7aca19aa609acd7b2f143b4b8"
+          },
+          "libs/libggml-cpu-sapphirerapids.so": {
+            "size": 1758704,
+            "sha256": "b500fd11b5eb1e06e6df0114e8008b89f02b2fa45156fe5bbe50c3dec0721c42"
+          },
+          "libs/libggml-cpu-skylakex.so": {
+            "size": 1454872,
+            "sha256": "dfb89a11f0eb3384b2f8e0169c411dabe975dc75c08b541f2bb8b3dc8fa2eb0f"
+          },
+          "libs/libggml-cpu-sse42.so": {
+            "size": 972968,
+            "sha256": "d6d6115aff97dffb9a5dca7827e0dc4c7420f8976d37ace6726df7ad252a242c"
+          },
+          "libs/libggml-cpu-x64.so": {
+            "size": 944408,
+            "sha256": "89b8a9fb985364711a1ca63d2e36800017f746c3af4d9fe00d2bed1c35298f66"
+          },
+          "libs/libggml-cpu-zen4.so": {
+            "size": 1450936,
+            "sha256": "b2de1fbf208a8c45bdb008cec1a6e56cd50eeceb673ba775ef08e7cff95caff1"
+          },
+          "libs/libggml-vulkan.so": {
+            "size": 58564664,
+            "sha256": "476ca06ebf6d9dfad299c9f3da7390925ed94bf80d7868e81cf3c19295658fca"
+          },
+          "libs/libggml.so": {
+            "link": "libggml.so.0"
+          },
+          "libs/libggml.so.0": {
+            "link": "libggml.so.0.12.0"
+          },
+          "libs/libggml.so.0.12.0": {
+            "size": 277328,
+            "sha256": "8f9b9c5d29df406d51def8954d6956cca08c4f2fea77ff437ab0700124da12c3"
+          },
+          "licenses/espeak-ng/COPYING": {
+            "size": 35147,
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          },
+          "licenses/espeak-ng/espeak_patch.cmake": {
+            "size": 1860,
+            "sha256": "74dbb80b1c725b542379f6ba52229168e7944407e7996f6b5337ee27979c39df"
+          },
+          "licenses/espeak-ng/espeak_phonemizer.md": {
+            "size": 9551,
+            "sha256": "2ce14ef2967d5a96db432e5c9d697a34219052fda036a3833816cc659fe6201b"
+          },
+          "licenses/espeak-ng/espeak_static.cmake": {
+            "size": 6097,
+            "sha256": "49e80ad499c4c5d811a93557e54d1600754eddbfd8d7e60d901df0157ec958c2"
+          }
+        }
       },
-      "kokoro-v1_0.pth": {
-        "sha256": "496dba118d1a58f5f3db2efc88dbdc216e0483fc89fe6e47ee1f2c53f18ad1e4",
-        "size": 327212226
-      },
-      "voices/af_bella.pt": {
-        "sha256": "8cb64e02fcc8de0327a8e13817e49c76c945ecf0052ceac97d3081480e8e48d6",
-        "size": 523425
-      },
-      "voices/af_heart.pt": {
-        "sha256": "0ab5709b8ffab19bfd849cd11d98f75b60af7733253ad0d67b12382a102cb4ff",
-        "size": 523425
-      },
-      "voices/af_nicole.pt": {
-        "sha256": "c5561808bcf5250fe8c5f5de32caf2d94f27e57e95befdb098c5c85991d4c5da",
-        "size": 523430
-      },
-      "voices/af_sarah.pt": {
-        "sha256": "49bd364ea3be9eb3e9685e8f9a15448c4883112a7c0ff7ab139fa4088b08cef9",
-        "size": 523425
-      },
-      "voices/am_adam.pt": {
-        "sha256": "ced7e284aba12472891be1da3ab34db84cc05cc02b5889535796dbf2d8b0cb34",
-        "size": 523420
-      },
-      "voices/am_michael.pt": {
-        "sha256": "9a443b79a4b22489a5b0ab7c651a0bcd1a30bef675c28333f06971abbd47bd37",
-        "size": 523435
-      },
-      "voices/bf_emma.pt": {
-        "sha256": "d0a423deabf4a52b4f49318c51742c54e21bb89bbbe9a12141e7758ddb5da701",
-        "size": 523420
-      },
-      "voices/bf_isabella.pt": {
-        "sha256": "cdd4c37003805104d1d08fb1e05855c8fb2c68de24ca6e71f264a30aaa59eefd",
-        "size": 523440
-      },
-      "voices/bm_george.pt": {
-        "sha256": "f1bc812213dc59774769e5c80004b13eeb79bd78130b11b2d7f934542dab811b",
-        "size": 523430
-      },
-      "voices/bm_lewis.pt": {
-        "sha256": "b5204750dcba01029d2ac9cec17aec3b20a6d64073c579d694a23cb40effbd0e",
-        "size": 523425
+      "aarch64": {
+        "url": "https://github.com/pingdotgg/audio.cpp/releases/download/t3-2026.11.30/audio-t3-2026.11.30-lib-linux-arm64-vulkan.tar.gz",
+        "size": 42474999,
+        "sha256": "0abd626817ef0bfed1496f27d0544053427e9168dc531d1d6a6813112fafa12c",
+        "members": {
+          "LICENSE": {
+            "size": 10277,
+            "sha256": "b9523d48ad1651a1ad4d14764212cf224eea3dc350061e6cf701afd586610af7"
+          },
+          "include/audiocpp.h": {
+            "size": 32184,
+            "sha256": "82ab33d301b82a145b961c9be2b607a9a09b5a19d52f1b96bf0bcb2d710e665e"
+          },
+          "libs/libaudiocpp.so": {
+            "link": "libaudiocpp.so.0"
+          },
+          "libs/libaudiocpp.so.0": {
+            "link": "libaudiocpp.so.0.1.0"
+          },
+          "libs/libaudiocpp.so.0.1.0": {
+            "size": 47351904,
+            "sha256": "bfce08165263881e85a732e5a2fcb36ca0d811b9fdefcd732055a440f1e64019"
+          },
+          "libs/libggml-base.so": {
+            "link": "libggml-base.so.0"
+          },
+          "libs/libggml-base.so.0": {
+            "link": "libggml-base.so.0.12.0"
+          },
+          "libs/libggml-base.so.0.12.0": {
+            "size": 933632,
+            "sha256": "3df3fc51eb060ab6661e6a69ff574f933c7ea828bacd748b5a7cd74bcd44dc88"
+          },
+          "libs/libggml-cpu-armv8.0_1.so": {
+            "size": 1062400,
+            "sha256": "875788f76b72c218dae0e7f9a505317ec372036531d40ab7e1a1c2c98101486a"
+          },
+          "libs/libggml-cpu-armv8.2_1.so": {
+            "size": 1129000,
+            "sha256": "187736a2f7b7db5002fb7b453310cdd5a1b69a9cf6f09dfb15b8b3b32e4c7d07"
+          },
+          "libs/libggml-cpu-armv8.2_2.so": {
+            "size": 1129000,
+            "sha256": "ca6df3bae5e3f6f0bd2549d164ad7ed3b57d3f6cf2cb171950db41259d6879c7"
+          },
+          "libs/libggml-cpu-armv8.2_3.so": {
+            "size": 1063400,
+            "sha256": "9fc564bd3a44b0ae0ce208df50c62380ec1f90797f3617a75341f47d38a7f774"
+          },
+          "libs/libggml-cpu-armv8.6_1.so": {
+            "size": 1129200,
+            "sha256": "0b212c279e9b67c9e71e6fb059ba050b06eaab64d7380184c09410c7f3bf8c25"
+          },
+          "libs/libggml-cpu-armv8.6_2.so": {
+            "size": 1129200,
+            "sha256": "67b779f0cd9280685e5d53f414b640da36d3dfc98af9a1d4515e5038cde4228d"
+          },
+          "libs/libggml-cpu-armv9.2_1.so": {
+            "size": 1129176,
+            "sha256": "5a2ca5a0a0eb4401d564a07c1481db2b58063aef1822506ba03dacafd331f1db"
+          },
+          "libs/libggml-cpu-armv9.2_2.so": {
+            "size": 1129176,
+            "sha256": "628072abae0c0f532e94486dbb9180a8dcdb4e13385313d91578e58ecd16175d"
+          },
+          "libs/libggml-vulkan.so": {
+            "size": 58478392,
+            "sha256": "e45c36591c99b5bfbf5de85a7796b5932997c206f6a9f08235be6ef9e785b345"
+          },
+          "libs/libggml.so": {
+            "link": "libggml.so.0"
+          },
+          "libs/libggml.so.0": {
+            "link": "libggml.so.0.12.0"
+          },
+          "libs/libggml.so.0.12.0": {
+            "size": 322152,
+            "sha256": "75cbb9b8ab53a884639a6116e64c442348a81a0a424e20c27457e39ce28c3598"
+          },
+          "licenses/espeak-ng/COPYING": {
+            "size": 35147,
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+          },
+          "licenses/espeak-ng/espeak_patch.cmake": {
+            "size": 1860,
+            "sha256": "74dbb80b1c725b542379f6ba52229168e7944407e7996f6b5337ee27979c39df"
+          },
+          "licenses/espeak-ng/espeak_phonemizer.md": {
+            "size": 9551,
+            "sha256": "2ce14ef2967d5a96db432e5c9d697a34219052fda036a3833816cc659fe6201b"
+          },
+          "licenses/espeak-ng/espeak_static.cmake": {
+            "size": 6097,
+            "sha256": "49e80ad499c4c5d811a93557e54d1600754eddbfd8d7e60d901df0157ec958c2"
+          }
+        }
       }
-    }
-  },
-  "kokoro_onnx": {
-    "note": "thewh1teagle/kokoro-onnx model-files-v1.0 release assets (ONNX export of hexgrad/Kokoro-82M v1.0 and its 54-voice pack); downloaded and hashed.",
+    },
     "files": {
-      "kokoro-v1.0.onnx": {
-        "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx",
-        "sha256": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5",
-        "size": 325532387
+      "espeak-ng-data.bin": {
+        "url": "https://github.com/pingdotgg/audio.cpp/releases/download/t3-2026.11.30/audio-t3-2026.11.30-espeak-ng-data.bin",
+        "size": 18383744,
+        "sha256": "aff34e02fb5c437fe6d8c08ca20b1b1ee2899c40f575e7869681f4244c9fa135"
       },
-      "voices-v1.0.bin": {
-        "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
-        "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
-        "size": 28214398
+      "kokoro-82m-q8_0.gguf": {
+        "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/dac3915042a8ddfbb79f87b108214fda57e4b753/Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf",
+        "size": 189550976,
+        "sha256": "9a4ca6176460cdc8c7845b804c0bbe85a4791ee3ffff568a3fdadbb708c63f47"
       }
     }
   }

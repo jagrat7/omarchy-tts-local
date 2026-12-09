@@ -52,13 +52,12 @@ tts_config_init_unlocked() {
     tmp="$(mktemp "${config_file}.XXXXXX")" || return 1
     if ! cat >"$tmp" <<'JSON'
 {
-  "schemaVersion": 6,
-  "provider": "kokoro_onnx",
+  "schemaVersion": 7,
+  "provider": "kokoro",
   "rate": 1.0,
   "maxChars": 0,
   "piper": { "voice": "en_US-amy-medium" },
-  "kokoro": { "voice": "af_heart", "device": "cpu" },
-  "kokoro_onnx": { "voice": "af_heart", "device": "cpu", "keepWarm": 10 },
+  "kokoro": { "voice": "af_heart", "device": "cpu", "keepWarm": 10 },
   "ocr": { "engine": "tesseract", "langs": "eng", "minConfidence": 60 },
   "sanitizer": {
     "urls": "domain",
@@ -108,22 +107,24 @@ JSON
   tmp="$(mktemp "${config_file}.XXXXXX")" || return 1
   if jq '
     (if (.schemaVersion|type) == "number" then .schemaVersion else 0 end) as $schema
-    | .schemaVersion = 6
+    | .schemaVersion = 7
     | .provider = (if (.provider|type) == "string" and (.provider|test("^[A-Za-z0-9._-]+$")) then .provider else "piper" end)
     | .provider = (if .provider | IN("espeak-ng", "spd", "openai", "elevenlabs", "gemini", "google") then "piper" else .provider end)
     | del(.openai, .elevenlabs, .gemini, .google)
     | .piper = (if (.piper|type) == "object" then .piper else {} end)
     | .kokoro = (if (.kokoro|type) == "object" then .kokoro else {} end)
-    | .kokoro_onnx = (if (.kokoro_onnx|type) == "object" then .kokoro_onnx else {} end)
+    | if .provider == "kokoro_onnx" then
+        .kokoro = (if (.kokoro_onnx|type) == "object" then .kokoro_onnx else {} end)
+        | .provider = "kokoro"
+      else . end
+    | del(.kokoro_onnx)
     | .ocr = (if (.ocr|type) == "object" then .ocr else {} end)
     | .sanitizer = (if (.sanitizer|type) == "object" then .sanitizer else {} end)
     | .ui = (if (.ui|type) == "object" then .ui else {} end)
     | .piper.voice = (if (.piper.voice|type) == "string" and (.piper.voice|test("^[A-Za-z0-9._+-]+$")) then .piper.voice else "en_US-amy-medium" end)
-    | .kokoro.voice = (if (.kokoro.voice|type) == "string" and (.kokoro.voice|test("^[A-Za-z0-9._+-]+$")) then .kokoro.voice else "af_heart" end)
+    | .kokoro.voice = (if (.kokoro.voice|type) == "string" and (.kokoro.voice|test("^[a-z]{2}_[a-z]+$")) then .kokoro.voice else "af_heart" end)
     | .kokoro.device = (if .kokoro.device == "gpu" then "gpu" else "cpu" end)
-    | .kokoro_onnx.voice = (if (.kokoro_onnx.voice|type) == "string" and (.kokoro_onnx.voice|test("^[a-z]{2}_[a-z]+$")) then .kokoro_onnx.voice else "af_heart" end)
-    | .kokoro_onnx.device = (if .kokoro_onnx.device == "gpu" then "gpu" else "cpu" end)
-    | .kokoro_onnx.keepWarm = (if (.kokoro_onnx.keepWarm|type)=="number" and .kokoro_onnx.keepWarm>=0 and .kokoro_onnx.keepWarm<=240 then (.kokoro_onnx.keepWarm|floor) else 10 end)
+    | .kokoro.keepWarm = (if (.kokoro.keepWarm|type)=="number" and .kokoro.keepWarm>=0 and .kokoro.keepWarm<=240 then (.kokoro.keepWarm|floor) else 10 end)
     | .ocr.engine = (if (.ocr.engine|type) == "string" and (.ocr.engine|test("^[A-Za-z0-9._-]+$")) then .ocr.engine else "tesseract" end)
     | .ocr.engine = (if .ocr.engine == "openai" or .ocr.engine == "google" then "tesseract" else .ocr.engine end)
     | del(.ocr.openai, .ocr.google)
@@ -176,19 +177,21 @@ tts_config_set_unlocked() { # jq path, JSON-or-string value
   fi
   case "$path" in
     .provider|.rate|.maxChars|.piper.voice|.kokoro.voice|\
-    .kokoro.device|.kokoro_onnx.voice|.kokoro_onnx.device|.kokoro_onnx.keepWarm|\
+    .kokoro.device|.kokoro.keepWarm|\
     .ocr.engine|.ocr.langs|.ocr.tesseract.langs|.ocr.easyocr.langs|.ocr.minConfidence|\
     .sanitizer.urls|.sanitizer.inlineCode|.sanitizer.announceCodeBlocks|\
     .sanitizer.stripMarkdown|.sanitizer.expandUnits|.ui.lastTab|.ui.sampleText) ;;
     *) [[ -n "$engine" ]] || return 2 ;;
   esac
   case "$path" in
-    .provider) [[ "$value" =~ ^[A-Za-z0-9._-]+$ ]] || return 3 ;;
-    .piper.voice|.kokoro.voice)
+    .provider)
+      [[ "$value" =~ ^[A-Za-z0-9._-]+$ ]] || return 3
+      [[ "$value" != kokoro_onnx ]] || value=kokoro ;;
+    .piper.voice)
       [[ "$value" =~ ^[A-Za-z0-9._+-]+$ ]] || return 3 ;;
-    .kokoro_onnx.voice) [[ "$value" =~ ^[a-z]{2}_[a-z]+$ ]] || return 3 ;;
-    .kokoro.device|.kokoro_onnx.device) [[ "$value" == cpu || "$value" == gpu ]] || return 3 ;;
-    .kokoro_onnx.keepWarm) [[ "$value" =~ ^[0-9]{1,3}$ ]] && [[ "$value" -le 240 ]] || return 3 ;;
+    .kokoro.voice) [[ "$value" =~ ^[a-z]{2}_[a-z]+$ ]] || return 3 ;;
+    .kokoro.device) [[ "$value" == cpu || "$value" == gpu ]] || return 3 ;;
+    .kokoro.keepWarm) [[ "$value" =~ ^[0-9]{1,3}$ ]] && [[ "$value" -le 240 ]] || return 3 ;;
     .rate)
       [[ "$value" =~ ^(0?[.][0-9]+|[1-3]([.][0-9]+)?|4([.]0+)?)$ ]] || return 3
       awk -v value="$value" 'BEGIN { exit !(value >= 0.25 && value <= 4.0) }' || return 3 ;;
@@ -215,7 +218,7 @@ tts_config_set_unlocked() { # jq path, JSON-or-string value
       '.ocr[$engine] = (if (.ocr[$engine]|type) == "object" then .ocr[$engine] else {} end)
        | .ocr[$engine].langs = $value' "$config_file" >"$tmp"
   elif [[ "$path" == .rate || "$path" == .maxChars || "$path" == .ocr.minConfidence ||
-          "$path" == .kokoro_onnx.keepWarm ||
+          "$path" == .kokoro.keepWarm ||
           "$path" == .ui.lastTab || "$path" == .sanitizer.inlineCode ||
           "$path" == .sanitizer.announceCodeBlocks || "$path" == .sanitizer.stripMarkdown ||
           "$path" == .sanitizer.expandUnits ]]; then
