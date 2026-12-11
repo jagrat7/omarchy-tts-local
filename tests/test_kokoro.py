@@ -91,6 +91,22 @@ class KokoroInstallTests(unittest.TestCase):
                     self.fail("A corrupt model reached native load")
             load_library.assert_not_called()
 
+    def test_install_survives_a_remount_that_renumbers_the_device(self):
+        self.install()
+        generation = assets.installed_generation(self.target)
+        lstat = Path.lstat
+
+        class Remounted:
+            def __init__(self, info):
+                self.info = info
+
+            def __getattr__(self, name):
+                value = getattr(self.info, name)
+                return value + 2 if name == "st_dev" else value
+
+        with patch.object(Path, "lstat", lambda path: Remounted(lstat(path))):
+            self.assertEqual(assets.installed_generation(self.target), generation)
+
     def test_bad_download_size_or_digest_leaves_the_old_install_in_place(self):
         self.install()
         generation = assets.installed_generation(self.target)

@@ -75,7 +75,8 @@ def extract_engine(archive, target, files):
 
 
 def file_id(info):
-    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+    # btrfs gives a subvolume a new st_dev at every mount, so it is left out.
+    return [info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
 
 
 def directory_id(path):
