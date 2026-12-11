@@ -39,10 +39,16 @@ Out = c.POINTER
 Samples = Out(c.c_float)
 LogCallback = c.CFUNCTYPE(None, Int, String, Pointer)
 PacketSize = struct.Struct("!I")
+MODEL_FAMILY = b"kokoro_tts"
 
 
 class BackendConfig(c.Structure):
     _fields_ = [("backend", String), ("device", Int), ("threads", Int)]
+
+
+class ModelConfig(c.Structure):
+    _fields_ = [("family_hint", String), ("config_id", String), ("weight_id", String),
+                ("model_spec_override", String)]
 
 
 class AudioError(RuntimeError):
@@ -60,7 +66,7 @@ def bind_native(path):
         "log_set": (None, LogCallback, Pointer),
         "registry_create": (Int, String, Out(Pointer)),
         "registry_free": (None, Pointer),
-        "model_load": (Int, Pointer, String, Pointer, Pointer, Out(Pointer)),
+        "model_load": (Int, Pointer, String, Out(ModelConfig), Pointer, Out(Pointer)),
         "model_free": (None, Pointer),
         "model_supports": (Int, Pointer, String, String),
         "session_create": (Int, Pointer, String, String, Out(BackendConfig), Pointer, Out(Pointer)),
@@ -141,8 +147,9 @@ def load(root, device, generation):
         registry, model, session = Pointer(), Pointer(), Pointer()
         check(library, library.registry_create(None, c.byref(registry)), "registry creation")
         cleanup.callback(library.registry_free, registry)
-        check(library, library.model_load(registry, os.fsencode(root / MODEL), None, None, c.byref(model)),
-              "model load")
+        model_config = ModelConfig(family_hint=MODEL_FAMILY)
+        check(library, library.model_load(registry, os.fsencode(root / MODEL), c.byref(model_config), None,
+                                          c.byref(model)), "model load")
         cleanup.callback(library.model_free, model)
         mode = b"streaming" if library.model_supports(model, b"tts", b"streaming") == 1 else b"offline"
         threads = max(1, min(8, len(os.sched_getaffinity(0)) - 1))
