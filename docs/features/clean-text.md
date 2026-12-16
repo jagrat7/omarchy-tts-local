@@ -40,9 +40,9 @@ Preconditions:
 - **Rule off.** Run `speak '' --set .sanitizer.stripMarkdown false`, then
   `speak '**Bold** text' --preview` prints `**Bold** text`. Set it back to
   `true`.
-- **Bad value.** `speak '' --set .sanitizer.urls full` exits 1 with
+- **Bad value.** `fails '' --set .sanitizer.urls full` passes; speak exits 1 with
   `could not write .sanitizer.urls`; `config.json` is unchanged.
-- **Nothing speakable.** `speak '────' --preview` exits 1 with empty stdout.
+- **Nothing speakable.** `fails '────' --preview` passes; speak exits 1 with empty stdout.
 
 ## Gotchas
 

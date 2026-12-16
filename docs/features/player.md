@@ -34,12 +34,13 @@ Preconditions:
   0 and change nothing. `speak '' --stop` exits 0.
 - **Next-reading speed.** Run `speak '' --live-rate 1.25`. Stdout is
   `{"rate": 1.25, "applied": "next"}` and `config.json` has `"rate": 1.25`.
-  `speak '' --live-rate 9` exits 1 with `invalid rate`.
-- **Live playback.** Start a reading in the background, then poll
+  `fails '' --live-rate 9` passes; speak exits 1 with `invalid rate`.
+- **Live playback.** Start a reading in the background and keep its PID
+  (`speak "$text" --provider <pcm-fixture> & pid=$!`), then poll
   `--now-playing` until `"status": "speaking"` with numeric `elapsed` and
   `"canPause": true`. `--pause` makes it `"paused"`; `--resume` makes it
   `"speaking"`; `--live-rate 1.25` prints `"applied": "live"`. `--stop`
-  returns it to `idle`.
+  returns it to `idle`; then `wait "$pid"`.
 - **Panel.** In the nested session, press Play, `+` twice, Pause, Resume,
   Stop. Screenshots show `1 of 4` moving on, `1.20×` with `applies now`,
   `Paused`, then the sample text again.

@@ -17,7 +17,7 @@ Read this index, then drive the matching feature file with the
 ## Driving conventions
 
 - In the recipes, `speak` means the skill's logging wrapper around the
-  isolated `bin/speak`.
+  isolated `bin/speak`, and `fails` means an expected non-zero exit.
 - Pass the provider explicitly (`--provider capture`) or set it with
   `--set .provider capture`, so nothing reaches a real engine.
 - Assert on what the provider received, on `--preview`, and on `--info`,

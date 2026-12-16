@@ -10,7 +10,8 @@ hotkey, and the configured provider reads the cleaned text aloud.
 - `speak-provider` uses `--provider` for one run, or the saved `.provider`.
 - `speak-limit` cuts long input near `-m N` characters, at a sentence or word.
 - `speak-raw` skips the sanitizer with `--raw`.
-- `speak-verify` marks a provider ready only after `--verify` makes it speak.
+- `speak-health` marks a provider ready after a successful utterance or a
+  passing `--verify`, and failing after a failed one.
 
 ## How to get to it (user POV)
 
@@ -35,18 +36,22 @@ Preconditions:
   `captured.txt` holds `One two three four.`
 - **Raw.** Run `speak '**raw** https://example.com' --provider capture --raw`.
   `captured.txt` holds the input unchanged.
-- **Verify.** Run `speak '' --verify capture`; it prints `capture  ok`, and
-  `speak '' --info` lists `capture` with `"status": "ready"`.
-- **Errors.** `speak '' --provider nonesuch hi` exits 1 with
-  `no such provider: nonesuch (try --list)`. Plain `speak '' hi` on the fresh
-  tree exits 1 because Kokoro is not installed.
+- **Health.** On a fresh tree `speak '' --info` lists `capture` as
+  `untested`; after one successful utterance it is `ready`. `speak '' --verify capture`
+  prints `capture  ok` and proves the same silently (`TTS_SILENT=1`, so the
+  fixture discards its probe and `captured.txt` keeps the last utterance).
+- **Errors.** `fails '' --provider nonesuch hi` passes: speak exits 1 with
+  `no such provider: nonesuch (try --list)`. `fails '' hi` on the fresh tree
+  passes because Kokoro is not installed.
 
 ## Gotchas
 
 - `--selection`, `--clipboard`, `--snip`, `--window` and `--screen` need a
   Wayland session; the isolated env has none, so they are not reachable in
   the smoke. Report them as unverified instead of substituting stdin.
-- A provider only gets a status of `ready` from a passing `--verify` or a real
-  utterance; `untested` is normal for a new one.
+- `untested` is normal for a new provider; `ready` comes from real use or
+  `--verify`, so assert `untested` before the first utterance if health matters.
+- Use the skill's `fails` helper for expected failures; a bare failing `speak`
+  stops the `set -e` block.
 - Speech runs in its own session and `speak` waits for the provider, so the
   captured file is complete when the command returns.

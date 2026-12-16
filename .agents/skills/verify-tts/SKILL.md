@@ -26,9 +26,9 @@ Rules for every run:
 
 ## Launch
 
-Nothing stays running: each `speak` call is short-lived. Launch is this
-scratch tree plus the capture provider, created at the top of the drive block
-below. Run commands from the repository root.
+Nothing stays running: each `speak` call is short-lived and synchronous.
+Launch is a scratch tree plus the capture provider, created at the top of the
+drive block below. Run commands from the repository root.
 
 ## Doctor
 
@@ -37,30 +37,35 @@ Read-only. Run it first, and again whenever a drive surprises you.
 ```bash
 git rev-parse --short HEAD && git status --short
 for t in bash jq python3 flock setsid timeout; do command -v "$t" >/dev/null || echo "missing: $t"; done
-bin/speak --help | head -1                     # "Usage: speak [options] [text...]"
+env -i PATH=/usr/bin:/bin HOME=/nonexistent bin/speak --help | head -1   # "Usage: speak [options] [text...]"
 env -i PATH=/usr/bin:/bin bash -c 'env' | grep -E '^(TTS_|PIPER_|WAYLAND_|DBUS_|HYPRLAND_)' || echo "isolated env is clean"
 ```
 
 ## Drive and evidence
 
-One block, one shell: it launches, drives the real CLI, records evidence,
-asserts, then cleans up. It is silent, offline and deterministic.
+One Bash subshell: it creates its own scratch dir with `mktemp -d`, removes
+only that dir on exit (pass or fail), and always prints the evidence dir.
+`PASS` prints only after every assertion and the cleanup succeed.
 
 ```bash
+(
 set -euo pipefail
 repo=$(git rev-parse --show-toplevel)
 evidence=$(mktemp -d "${TMPDIR:-/tmp}/verify-tts-evidence.XXXXXX")
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/verify-tts.XXXXXX")
+trap 'rm -rf -- "$scratch"; echo "evidence: $evidence"' EXIT
 mkdir -p "$scratch"/{home,config,data,cache,state,run} "$scratch/config/omarchy-tts-local/providers"
 chmod 700 "$scratch/run"
 iso=(env -i PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 HOME="$scratch/home"
   XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data" XDG_CACHE_HOME="$scratch/cache"
   XDG_STATE_HOME="$scratch/state" XDG_RUNTIME_DIR="$scratch/run")
+# --verify runs providers with TTS_SILENT=1; the fixture discards that probe
+# so captured.txt keeps the last real utterance.
 cat > "$scratch/config/omarchy-tts-local/providers/capture" <<EOF
 #!/usr/bin/env bash
 # title: Capture fixture
 # desc: Verification fixture. Writes the text it receives; plays nothing.
-cat > ${scratch@Q}/state/captured.txt
+if [[ \${TTS_SILENT:-0} == 1 ]]; then cat > /dev/null; else cat > ${scratch@Q}/state/captured.txt; fi
 EOF
 chmod +x "$scratch/config/omarchy-tts-local/providers/capture"
 log="$evidence/transcript.txt"
@@ -71,47 +76,52 @@ speak() { # speak <stdin> <args...>: logs command, stdout, stderr and exit code
   cat "$scratch/out" >> "$log"; printf '[exit %s]\n' "$rc" >> "$log"
   cat "$scratch/out"; return "$rc"
 }
+fails() { # an expected failure; safe under set -e
+  if speak "$@" > /dev/null; then echo "expected failure: speak ${*:2}" >&2; return 1; fi
+}
+status_of() { speak '' --info | jq -r --arg n "$1" '.providers[] | select(.name == $n) | .status'; }
 
 "${iso[@]}" env | sort > "$evidence/isolated-env.txt"
-speak '' --info > /dev/null
+test "$(status_of capture)" = untested
 speak '' --set .sanitizer.urls link
 preview=$(speak 'See https://example.com in 2s' --preview)
 speak 'See https://example.com in 2s' --provider capture
-captured=$(cat "$scratch/state/captured.txt"); printf '%s\n' "$captured" > "$evidence/captured.txt"
+cp "$scratch/state/captured.txt" "$evidence/captured.txt"
+test "$(status_of capture)" = ready            # a successful utterance records health
 speak '' --verify capture
-speak '' --info | jq -c '[.providers[] | {name, status}]' > "$evidence/providers.json"
-status=$(speak '' --status)
+fails '' --provider nonesuch hi
 speak '' --now-playing > "$evidence/now-playing.json"
 cp "$scratch/config/omarchy-tts-local/config.json" "$evidence/config.json"
 
 test "$preview" = "See link in 2 seconds"
-test "$captured" = "$preview"
-jq -e 'any(.[]; .name == "capture" and .status == "ready")' "$evidence/providers.json" > /dev/null
-test "$status" = idle
+test "$(cat "$evidence/captured.txt")" = "$preview"
+test "$(status_of capture)" = ready
+test "$(speak '' --status)" = idle
+jq -e '.status == "idle" and .text == "" and .elapsed == null and .canPause == false' \
+  "$evidence/now-playing.json" > /dev/null
 if grep -E '^(TTS_|PIPER_|WAYLAND_|DBUS_|HYPRLAND_)' "$evidence/isolated-env.txt"; then exit 1; fi
-echo "PASS evidence=$evidence"
 
-# Cleanup: kill only what carries this run's private runtime dir, then drop the scratch tree.
-for e in /proc/[0-9]*/environ; do
-  grep -qzxF "XDG_RUNTIME_DIR=$scratch/run" "$e" 2>/dev/null && kill "${e//[!0-9]/}" 2>/dev/null
-done
-rm -rf "$scratch"
-test ! -e "$scratch" && ls "$evidence"
+rm -rf -- "$scratch"; test ! -e "$scratch"
+echo "PASS"
+)
 ```
 
-Expected: `PASS`, then `captured.txt config.json isolated-env.txt
-now-playing.json providers.json transcript.txt`. What it proves: real input
-went through `lib/sanitize.py` and the provider resolver to a provider's
-stdin, the preview the panel shows matches what is spoken, a provider earns
-`ready` only by `--verify`, and nothing inherited leaked in.
+Expected: `PASS`, then `evidence: <dir>` holding `captured.txt config.json
+isolated-env.txt now-playing.json transcript.txt`. A failure prints the
+evidence dir too, with the failing command at the end of `transcript.txt`.
+What it proves: real input went through `lib/sanitize.py` and the provider
+resolver to a provider's stdin, the preview the panel shows matches what is
+spoken, health moves from `untested` to `ready` on a successful utterance
+(`--verify` proves the same path silently), unknown providers fail, and
+nothing inherited leaked in.
 
-To prove your own change, add `speak` lines to the block between the fixture
-and the assertions, using the recipes in `docs/features/`, and assert on what
-the provider received or on `--info`/`--now-playing` JSON. Proof standards:
-drive the CLI or panel, never internal functions; record the command and the
-resulting state; check side effects (`config.json`, `captured.txt`) as well as
-stdout. `--verify` sets `TTS_SILENT=1`, so it proves synthesis only for real
-engines; with the fixture it proves the health path.
+To prove your own change, add `speak` or `fails` lines before the assertions,
+using the recipes in `docs/features/`, and assert on what the provider
+received or on `--info`/`--now-playing` JSON. Proof standards: drive the CLI
+or panel, never internal functions; record the command and the resulting
+state; check side effects (`config.json`, `captured.txt`) as well as stdout.
+For a background reading (player recipes), keep its PID from `$!`, stop it
+with `speak '' --stop`, then `wait` that PID before the assertions.
 
 ## The panel
 
@@ -164,30 +174,14 @@ shellchecked, so only shell scripts go there.
 
 ## Cleanup
 
-The drive block cleans up after itself. After a failed or interrupted run,
-remove leftover scratch trees and the processes still carrying them:
-
-```bash
-for scratch in "${TMPDIR:-/tmp}"/verify-tts.*; do
-  for e in /proc/[0-9]*/environ; do
-    grep -qzxF "XDG_RUNTIME_DIR=$scratch/run" "$e" 2>/dev/null && kill "${e//[!0-9]/}" 2>/dev/null
-  done
-  rm -rf "$scratch"
-done
-```
-
-Never kill by process name (`pkill speak`, `pkill quickshell`): that hits the
-user's own bar. Never delete the evidence directory.
+The drive block removes its own scratch dir on exit and keeps the evidence.
+If its shell is killed outright (SIGKILL), remove only the scratch dir that
+run created; never glob other `verify-tts.*` dirs, which may be another run's.
+For the nested panel session, record the PIDs of the sway and Quickshell you
+start and stop only those. Never kill by process name (`pkill speak`,
+`pkill quickshell`): that hits the user's own bar.
 
 ## Maintenance
 
-Keep this file and `docs/features/` honest as the plugin changes:
-
-- A PR that changes a user-facing behavior updates its feature file, and adds
-  one when it adds a feature. The map README lists every file.
-- Periodically, read each feature file against its source (`bin/speak`
-  usage, `lib/sanitize.py`, `lib/playback.py`, the QML tabs), then drive every
-  recipe once in a fresh run. Wrong text is doc drift: fix the map or this
-  skill. Behavior that is actually broken is a product bug: report it, never
-  edit product code or weaken a recipe to make it pass.
-- A drift fix to a recipe or to this skill is re-driven before it ships.
+When a feature changes, update its file in `docs/features/` in the same PR.
+For a periodic audit of this skill and the map, run `/maintain-verification-skill`.
