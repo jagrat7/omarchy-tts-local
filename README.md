@@ -158,15 +158,15 @@ exec my-tts-engine --voice "${TTS_VOICE:-default}" --speed "${TTS_RATE:-1.0}"
 Providers get `TTS_VOICE`, `TTS_RATE`, `TTS_PLUGIN_DIR`, `TTS_CONFIG`,
 `TTS_DATA_DIR`, `TTS_INPUT_CHARS` and `TTS_INPUT_BYTES`. With `TTS_SILENT=1`
 the provider should synthesise without playing and exit 0 on success. OCR
-engines go in `~/.config/omarchy-tts-local/ocr/`, reading a PNG on stdin and
-printing text.
+engines go in `~/.config/omarchy-tts-local/ocr/`, reading an image on stdin
+(`TTS_OCR_IMAGE_MIME`, PNG by default) and printing text.
 
 ## Requirements
 
 `bash`, `wl-clipboard`, `jq`, `python3`, `flock` and PipeWire or ALSA. Screen
 reading also needs `tesseract`, `grim` and `slurp`; downloads use `curl`.
-Pause and live speed need `mpv`. Engines are built with `uv`; if it is
-missing, setup installs it with `pacman` through `pkexec`, as it does
+Pause and live speed need `mpv`. Piper and EasyOCR are built with `uv`; if it
+is missing, setup installs it with `pacman` through `pkexec`, as it does
 Tesseract language packs, after asking for your password. `hyprpicker`
 (freezes the screen while you drag a region) and `notify-send` (error
 messages) are used when present. All are in Omarchy or the Arch repos.
@@ -174,15 +174,15 @@ messages) are used when present. All are in Omarchy or the Arch repos.
 ## Privacy and security
 
 Nothing you read or capture is sent anywhere; the network is only used for
-downloads you start. Engines install from hash-pinned locks in
-[`lib/engines/`](lib/engines), and models and voices are checked against
-SHA-256 digests. See [SECURITY.md](SECURITY.md).
+downloads you start. Piper and EasyOCR install from hash-pinned locks in
+[`lib/engines/`](lib/engines), and Kokoro, models and voices are checked
+against SHA-256 digests. See [SECURITY.md](SECURITY.md).
 
 ## Development
 
 ```bash
 python3 -m unittest discover -s tests -v
-shellcheck -x bin/speak bin/speak-voice providers/* ocr/* lib/*.sh
+shellcheck -x bin/speak bin/speak-voice providers/* ocr/* lib/*.sh tools/*
 ```
 
 Symlink a clone into the plugin directory for hot reload:

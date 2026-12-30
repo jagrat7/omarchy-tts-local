@@ -2,12 +2,14 @@
   "type": "desktop",
   "title": "Omarchy TTS Local",
   "description": "Omarchy bar plugin that reads anything aloud on a hotkey: the selection, clipboard, a window, or a dragged region. Speech and OCR run locally.",
+  "summary": "[Reads text you select](cursor-text@0) aloud offline, [follows along by sentence](text-align-left@4.2), and lets you [change speed live](gauge@11.2).",
   "tags": [
     "Python",
     "QML",
     "Omarchy"
   ],
-  "image": "preview.png",
+  "image": "docs/screenshots/player.webp",
+  "clip": "docs/screenshots/player.mp4",
   "images": [
     "preview.png",
     "docs/screenshots/overview.png",
